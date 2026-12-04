@@ -977,7 +977,12 @@ void Sim::beginAirAttempt(const FreeplaySettings& fs) {
     prevBall_ = curBall_ = arena_->ball->GetState();
     accum_ = 0.0;
     lastSurfaceTick_ = ticksSimulated;
-    lastHitTick_ = ~0ULL;
+    // A stale hit report from before the launch must not count as the first
+    // touch. RocketSim keeps the last hit's tick around, so baseline against
+    // it; only a hit recorded after this point starts the clock.
+    lastHitTick_ = curCar_.ballHitInfo.isValid
+                       ? curCar_.ballHitInfo.tickCountWhenHit
+                       : ~0ULL;
     ballHitAge_ = 999.0f;
     flipResetHeld_ = false;
     flipResetAge_ = 0.0f;
