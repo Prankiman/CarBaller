@@ -14,6 +14,7 @@
 #include <functional>
 #include <random>
 #include <string>
+#include <vector>
 
 struct SimSnapshot {
     V3 carPos, carVel, carAngVel;
@@ -78,6 +79,18 @@ struct AimTrainerState {
     float boardHalfW = 0;
     float boardHalfH = 0;
     V3 ballSpawn;
+};
+
+// Built-in "Air dribble challenge": a flat floor with no walls or ceiling and
+// a ball launched from ~2 car lengths ahead. The clock starts on the first
+// car-ball touch and stops when the ball hits the floor or touches the car
+// while the car is on the floor. Repeated mid-air touches keep the run alive.
+struct AirDribbleState {
+    bool active = false;
+    int phase = 0;        // 0 = waiting for first touch, 1 = running, 2 = finished
+    float time = 0;       // current / final run time (seconds)
+    float best = 0;       // session best
+    int stopReason = 0;   // 1 = ball hit the ground, 2 = grounded car touch
 };
 
 class Sim {
@@ -150,6 +163,17 @@ public:
     // so the app can snap the camera to the new spawn.
     std::function<void()> onAimAttemptStart;
 
+    // --- built-in air dribble challenge --------------------------------
+    // Starts the challenge (flat arena, ball launched with the freeplay
+    // speed/angle) and resets the session best. Stopping restores the normal
+    // arena and returns to freeplay.
+    void startAirDribble(const FreeplaySettings& fs);
+    void stopAirDribble();
+    // Re-launch the current challenge. Starts the mode if it is not active.
+    void restartAirDribble(const FreeplaySettings& fs);
+    bool airDribbleActive() const { return air_.active; }
+    const AirDribbleState& airDribbleState() const { return air_; }
+
     // Called once per ball hit while stepping
     std::function<void(const BallHitEvent&)> onBallHit;
 
@@ -198,6 +222,14 @@ private:
     void addAimPanelCollision();
     void removeAimPanelCollision();
 
+    // Air dribble helpers (see AirDribbleState above).
+    void beginAirAttempt(const FreeplaySettings& fs);
+    void updateAirDribble(bool carHitThisTick);
+    // Strip every static collision body except the flat floor (walls, ceiling,
+    // ramps and goal geometry), then put them back when the mode ends.
+    void enterFlatArena();
+    void leaveFlatArena();
+
     RocketSim::Arena* arena_ = nullptr;
     RocketSim::Car* car_ = nullptr;
 
@@ -229,4 +261,8 @@ private:
     float aimRestTime_ = 0;          // seconds the ball has been nearly still
     btRigidBody* aimPanelRB_ = nullptr;
     btCollisionShape* aimPanelShape_ = nullptr;
+
+    // Built-in air dribble challenge state.
+    AirDribbleState air_;
+    std::vector<btRigidBody*> flatRemovedRBs_;
 };

@@ -457,6 +457,64 @@ void drawAimTab(AimTabState& aim, bool mapLoaded) {
     ImGui::BulletText("Launch Ball / Take Possession are disabled while active.");
 }
 
+void drawAirTab(AirTabState& air, FreeplaySettings& f, bool& changed, bool& entryOpen,
+                bool mapLoaded) {
+    ImGui::TextWrapped(
+        "A flat arena with no walls or ceiling. The ball is placed about two "
+        "car lengths ahead and launched with the same speed and angle as "
+        "freeplay. The clock starts on your first touch and stops when the "
+        "ball hits the floor or touches you while you are on the floor.");
+    ImGui::TextWrapped(
+        "Mid-air touches are part of the air dribble and keep the run alive; "
+        "the best time is tracked for the current session.");
+
+    ImGui::Separator();
+
+    if (air.active) {
+        if (air.phase == 0)
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f),
+                               "Waiting for the first touch");
+        else if (air.phase == 1)
+            ImGui::TextColored(ImVec4(0.45f, 1.0f, 0.45f, 1.0f), "Run in progress");
+        else
+            ImGui::TextColored(ImVec4(0.85f, 0.88f, 0.95f, 1.0f), "Run finished");
+
+        ImGui::Text("Time: %.2f s", air.time);
+        ImGui::SameLine(170.0f);
+        ImGui::Text("Session best: %.2f s", air.best);
+        if (air.phase == 2) {
+            ImGui::TextDisabled(air.stopReason == 2
+                                    ? "Ended: ball touched you while you were on the floor"
+                                    : "Ended: ball hit the floor");
+        }
+
+        if (ImGui::Button("Relaunch")) air.restartRequest = true;
+        ImGui::SameLine();
+        if (ImGui::Button("Stop / Back to Freeplay")) air.stopRequest = true;
+    } else {
+        if (ImGui::Button("Start Air Dribble Challenge")) air.startRequest = true;
+        ImGui::SameLine();
+        ImGui::TextDisabled("Best time is tracked for this session.");
+        if (mapLoaded)
+            ImGui::TextDisabled("Starting will unload the current custom map.");
+    }
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Launch settings (shared with Freeplay)");
+    sliderF("Launch Ball Speed", &f.launchSpeed, 1000.0f, 5000.0f, "%.0f uu/s",
+            changed, entryOpen,
+            "Speed given to the challenge ball. Also used by freeplay Launch Ball.");
+    sliderF("Launch Angle", &f.launchAngle, -90.0f, 90.0f, "%.0f deg",
+            changed, entryOpen,
+            "Angle of the challenge launch: 0 = flat downfield, 90 = straight up.");
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Controls");
+    ImGui::BulletText("Reset Shot or Launch Ball relaunches the challenge.");
+    ImGui::BulletText("The clock stops on the floor or a grounded car touch.");
+    ImGui::BulletText("Mid-air touches do not stop the clock.");
+}
+
 void drawGarageTab(FreeplaySettings& f, bool& changed, bool& entryOpen) {
     static const char* kCarBodies[] = {"Fennec (Octane hitbox)", "Dominus"};
     int car = f.carBody;
@@ -734,7 +792,7 @@ void drawResetTab(Settings& settings, InputSystem& input, bool& changed) {
 // ------------------------------------------------------------------------ draw
 
 bool SettingsUI::draw(Settings& settings, InputSystem& input, bool* pOpen, MapTabState& map,
-                      AimTabState& aim) {
+                      AimTabState& aim, AirTabState& air) {
     anyChanged = false;
     bool& changed = anyChanged;
     // Recomputed every frame by whichever popup is up, so a closed menu or a
@@ -776,6 +834,12 @@ bool SettingsUI::draw(Settings& settings, InputSystem& input, bool* pOpen, MapTa
         if (ImGui::BeginTabItem("Aim Trainer")) {
             ImGui::PushID("Aim Trainer");
             drawAimTab(aim, map.loaded);
+            ImGui::PopID();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Air Dribble")) {
+            ImGui::PushID("Air Dribble");
+            drawAirTab(air, settings.freeplay, changed, entryOpen, map.loaded);
             ImGui::PopID();
             ImGui::EndTabItem();
         }

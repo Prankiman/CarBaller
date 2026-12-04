@@ -107,6 +107,49 @@ void aimTrainerHud(ImDrawList* dl, ImFont* font, const AimTrainerState& a, int w
     }
 }
 
+// Built-in air dribble challenge: live timer at the top centre with the
+// session high score underneath. Waiting for the first touch, running, and
+// the final stop reason all share the same board.
+void airDribbleHud(ImDrawList* dl, ImFont* font, const AirDribbleState& a, int w) {
+    if (!a.active) return;
+
+    const float cx = float(w) * 0.5f;
+    const ImU32 green = col4(80, 255, 105, 240);
+    const ImU32 amber = col4(255, 200, 80, 240);
+    const ImU32 red = col4(255, 85, 75, 240);
+    const ImU32 dim = col4(205, 215, 230, 190);
+    const float halfW = 168.0f;
+
+    dl->AddRectFilled(ImVec2(cx - halfW, 12.0f), ImVec2(cx + halfW, 108.0f),
+                      col4(8, 12, 16, 185), 10.0f);
+    dl->AddRect(ImVec2(cx - halfW, 12.0f), ImVec2(cx + halfW, 108.0f),
+                col4(80, 255, 105, 70), 10.0f, 0, 1.5f);
+
+    auto centered = [&](const char* text, float size, float y, ImU32 c) {
+        const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+        dl->AddText(font, size, ImVec2(cx - ts.x * 0.5f, y), c, text);
+    };
+    centered("AIR DRIBBLE", 13.0f, 20.0f, green);
+
+    char time[32];
+    std::snprintf(time, sizeof time, "%.2f s", a.time);
+    centered(time, 38.0f, 34.0f, col4(255, 255, 255, 245));
+
+    char best[64];
+    std::snprintf(best, sizeof best, "BEST %.2f s", a.best);
+    centered(best, 14.0f, 82.0f, dim);
+
+    if (a.phase == 0) {
+        centered("FIRST TOUCH TO START", 12.0f, 116.0f, amber);
+    } else if (a.phase == 1) {
+        centered("KEEP IT UP", 12.0f, 116.0f, green);
+    } else if (a.stopReason == 2) {
+        centered("TOUCHED YOU ON THE GROUND", 12.0f, 116.0f, red);
+    } else {
+        centered("BALL HIT THE GROUND", 12.0f, 116.0f, red);
+    }
+}
+
 }  // namespace
 
 void HUD::draw(const SimSnapshot& snap, const RLCamera& cam, const Renderer& renderer,
@@ -121,6 +164,9 @@ void HUD::draw(const SimSnapshot& snap, const RLCamera& cam, const Renderer& ren
 
     // ---------------- aim trainer streak board
     aimTrainerHud(dl, font, sim.aimState(), w);
+
+    // ---------------- air dribble challenge timer
+    airDribbleHud(dl, font, sim.airDribbleState(), w);
 
     // ---------------- boost gauge (bottom right)
     {

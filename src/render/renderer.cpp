@@ -434,7 +434,8 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     // only the floor stays fully solid. At opacity 1 the shell is just part
     // of the opaque pass instead. A loaded map replaces all of that.
     const bool mapOn = !mapInst_.empty();
-    const bool seeThrough = !mapOn && p.wallOpacity < 0.999f;
+    const bool flat = p.flatArena && !mapOn;
+    const bool seeThrough = !mapOn && !flat && p.wallOpacity < 0.999f;
 
     // ---------- opaque
     if (mapOn) {
@@ -450,8 +451,12 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
         if (dbgDraws && ++dbgFrame % 120 == 1)
             std::fprintf(stderr, "[renderer] map draws %zu / %zu\n", drawn, mapInst_.size());
     } else {
-        drawLit(assets_.arenaFloor, M4::identity(), 0);   // floor always solid
-        if (!seeThrough) drawLit(assets_.arenaShell, M4::identity(), 0);
+        // The challenge arena has no walls, so the car can drive past the
+        // soccar floor quad. Stretch the visual floor to keep it underfoot.
+        const M4 floorModel = flat ? M4::scale(V3(12.0f, 12.0f, 1.0f))
+                                   : M4::identity();
+        drawLit(assets_.arenaFloor, floorModel, 0);   // floor always solid
+        if (!seeThrough && !flat) drawLit(assets_.arenaShell, M4::identity(), 0);
     }
 
     // ball

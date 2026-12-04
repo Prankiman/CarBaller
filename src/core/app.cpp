@@ -96,6 +96,7 @@ struct App {
     // ---- custom maps / built-in aim trainer
     MapTabState mapTab;
     AimTabState aimTab;
+    AirTabState airTab;
     uint64_t rendererMapGen = 0;        // Sim::mapGen() the renderer last uploaded
     std::unique_ptr<MapJob> mapJob;     // parse in flight (worker thread)
     std::vector<Toast> toasts;          // top-right status/error messages
@@ -274,6 +275,7 @@ int runApp(int argc, char** argv) {
     if (const char* startMap = std::getenv("CARBALLER_START_MAP"))
         a.mapTab.loadRequest = startMap;  // picked up on the first frame
     const bool startAim = std::getenv("CARBALLER_START_AIM") != nullptr;
+    const bool startAir = std::getenv("CARBALLER_START_AIR") != nullptr;
 
     if (a.settings.gfx.msaa > 0) {
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
@@ -433,6 +435,7 @@ int runApp(int argc, char** argv) {
     // camera rather than letting it swing across the whole pitch.
     a.sim.onAimAttemptStart = [&a]() { a.camResetPending = true; };
     if (startAim) a.sim.startAimTrainer();
+    if (startAir) a.sim.startAirDribble(a.settings.freeplay);
 
     applyGraphics(a);
 
@@ -507,8 +510,12 @@ int runApp(int argc, char** argv) {
             // Sim::resetShot).
             const bool onMap = a.sim.hasMap();
             const bool onAim = a.sim.aimActive();
+            const bool onAir = a.sim.airDribbleActive();
             if (a.input.pressed(Action::LaunchBall)) {
-                if (onAim) {
+                if (onAir) {
+                    a.sim.restartAirDribble(a.settings.freeplay);
+                    a.camResetPending = true;
+                } else if (onAim) {
                     // Launch Ball / Take Possession are checkpoint keys on a
                     // map; the aim trainer owns its own ball placement.
                 } else if (onMap) {
@@ -518,10 +525,11 @@ int runApp(int argc, char** argv) {
                     a.sim.launchBall(a.settings.freeplay);
                 }
             }
-            if (a.input.pressed(Action::Dribble) && !onAim) a.sim.startDribble();
+            if (a.input.pressed(Action::Dribble) && !onAim && !onAir)
+                a.sim.startDribble();
             if (a.input.pressed(Action::TakePossession)) {
-                if (onAim) {
-                    // disabled while the trainer is active
+                if (onAim || onAir) {
+                    // disabled while a built-in mode is active
                 } else if (onMap) {
                     a.sim.cycleSession(1);
                     a.camResetPending = true;
@@ -530,10 +538,13 @@ int runApp(int argc, char** argv) {
                 }
             }
             if (a.input.pressed(Action::ResetShot)) {
-                if (onAim)
+                if (onAir) {
+                    a.sim.restartAirDribble(a.settings.freeplay);
+                } else if (onAim) {
                     a.sim.resetAimAttempt(false);   // retake the same target
-                else
+                } else {
                     a.sim.resetShot(a.settings.freeplay.resetShotPreset);
+                }
                 a.camResetPending = true;
             }
         }
@@ -638,6 +649,25 @@ int runApp(int argc, char** argv) {
             a.camResetPending = true;
         }
 
+        // ---- built-in air dribble challenge requests (Air Dribble tab)
+        if (a.airTab.startRequest) {
+            a.airTab.startRequest = false;
+            a.sim.startAirDribble(a.settings.freeplay);
+            a.camResetPending = true;
+            pushToast(a, "Air Dribble: touch the ball to start the clock", 3.0);
+        }
+        if (a.airTab.stopRequest) {
+            a.airTab.stopRequest = false;
+            a.sim.stopAirDribble();
+            a.camResetPending = true;
+            pushToast(a, "Air Dribble stopped", 2.5);
+        }
+        if (a.airTab.restartRequest) {
+            a.airTab.restartRequest = false;
+            a.sim.restartAirDribble(a.settings.freeplay);
+            a.camResetPending = true;
+        }
+
         // what the Aim Trainer tab shows
         {
             const AimTrainerState& as = a.sim.aimState();
@@ -646,6 +676,16 @@ int runApp(int argc, char** argv) {
             a.aimTab.best = as.best;
             a.aimTab.attempts = as.attempts;
             a.aimTab.hits = as.hits;
+        }
+
+        // what the Air Dribble tab shows
+        {
+            const AirDribbleState& as = a.sim.airDribbleState();
+            a.airTab.active = as.active;
+            a.airTab.phase = as.phase;
+            a.airTab.time = as.time;
+            a.airTab.best = as.best;
+            a.airTab.stopReason = as.stopReason;
         }
 
         // what the Map tab shows
@@ -841,6 +881,7 @@ int runApp(int argc, char** argv) {
         rp.showHitboxes = a.settings.gfx.showHitboxes;
         rp.showFlipReset = a.settings.cam.flipResetIndicator;
         rp.wallOpacity = a.settings.gfx.wallOpacity;
+        rp.flatArena = a.sim.airDribbleActive();
         rp.aim = &a.sim.aimState();
         a.renderer.render(a.cam, rp, a.particles);
 
@@ -964,7 +1005,8 @@ int runApp(int argc, char** argv) {
             ImGui::End();
 
             bool pOpen = true;
-            if (a.settingsUI.draw(a.settings, a.input, &pOpen, a.mapTab, a.aimTab)) {
+            if (a.settingsUI.draw(a.settings, a.input, &pOpen, a.mapTab, a.aimTab,
+                                  a.airTab)) {
                 a.needSave = true;
                 a.sim.applyControlSettings(a.settings.ctrl);
                 applyGraphics(a);

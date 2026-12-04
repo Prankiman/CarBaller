@@ -63,6 +63,13 @@ static constexpr float kAimRestTime = 0.65f;           // seconds below rest spe
 static constexpr int kAimPanelGroup = 1;               // collides with car and ball
 static constexpr float kAimPad = 18.0f;                // target margin from panel edge
 
+// --- built-in air dribble challenge ----------------------------------------
+// The car starts on the blue half facing downfield; the ball is set two Octane
+// lengths ahead and then launched with the same speed/angle as freeplay.
+static constexpr float kAirCarY = -2000.0f;
+static constexpr float kAirBallAhead = 2.0f * 118.0f;  // ~2 car lengths
+static constexpr float kAirGroundMargin = 3.0f;        // uu above the floor plane
+
 // RocketSim tells us *that* the wheels found contact (isOnGround) but never
 // what they touched, so ask geometry: for a reset off the ball, the ball has
 // to be sitting against the wheels' side of the physics box, within wheel
@@ -141,6 +148,10 @@ bool Sim::init(const std::string& meshDir, int carBody) {
 void Sim::shutdown() {
     // Remove the aim panel before the arena (and its Bullet world) goes away.
     stopAimTrainer();
+    // Flat-arena collision bodies belong to this arena; drop the bookkeeping
+    // instead of re-adding them to a world that is about to be destroyed.
+    air_.active = false;
+    flatRemovedRBs_.clear();
     // Map collision owns Bullet objects the arena references: hand them back
     // (and restore the arena's own collision) before the arena goes away.
     releaseMapCollision(arena_, mapCol_);
@@ -224,6 +235,9 @@ void Sim::stepOnce() {
 
     // Aim trainer scoring rides on the same post-step state.
     if (aim_.active) updateAimTrainer(freshCarHit);
+    // Air dribble challenge scoring: first touch starts, ground/grounded car
+    // contact stops.
+    if (air_.active) updateAirDribble(freshCarHit);
 
     if (freshCarHit) {
         lastHitTick_ = hi.tickCountWhenHit;
@@ -239,6 +253,9 @@ void Sim::stepOnce() {
 
 void Sim::detectSurfaceHit(bool carHitThisTick) {
     if (carHitThisTick || !arena_ || !arena_->ball) return;
+    // The challenge arena has no shell; skipping this avoids phantom wall
+    // thuds when the ball flies through where the soccar walls used to be.
+    if (air_.active) return;
     if (ticksSimulated < lastSurfaceTick_ + kThudCooldownTicks) return;
 
     const Vec& p = curBall_.pos;
@@ -501,6 +518,7 @@ void Sim::unloadMap() {
     // A custom map and the aim trainer's own panel cannot coexist; loading or
     // unloading a map always ends the aim session first.
     if (aim_.active) stopAimTrainer();
+    if (air_.active) stopAirDribble();
     releaseMapCollision(arena_, mapCol_);
     mapCol_ = nullptr;
     mapLoaded_ = false;
@@ -637,6 +655,9 @@ void Sim::applyControlSettings(const ControlSettings& cs) {
 
 void Sim::startAimTrainer() {
     if (!arena_ || !car_ || !arena_->ball) return;
+
+    // The three built-in modes are mutually exclusive.
+    if (air_.active) stopAirDribble();
 
     // The aim panel only exists on the default arena: a loaded map owns the
     // collision and the player's route.
@@ -864,4 +885,161 @@ void Sim::removeAimPanelCollision() {
     }
     delete aimPanelShape_;
     aimPanelShape_ = nullptr;
+}
+
+// ---------------------------------------------------- air dribble challenge
+
+void Sim::startAirDribble(const FreeplaySettings& fs) {
+    if (!arena_ || !car_ || !arena_->ball) return;
+
+    // The three built-in modes are mutually exclusive, and the challenge needs
+    // the default flat arena rather than a custom map's collision.
+    if (aim_.active) stopAimTrainer();
+    if (mapLoaded_) unloadMap();
+
+    if (!air_.active) {
+        enterFlatArena();
+        air_.active = true;
+    }
+    air_.best = 0.0f;
+    beginAirAttempt(fs);
+}
+
+void Sim::stopAirDribble() {
+    if (!air_.active) return;
+    air_.active = false;
+    air_.phase = 0;
+    air_.time = 0.0f;
+    air_.best = 0.0f;
+    air_.stopReason = 0;
+    leaveFlatArena();
+    if (car_) resetShot(0);
+}
+
+void Sim::restartAirDribble(const FreeplaySettings& fs) {
+    if (!air_.active) {
+        startAirDribble(fs);
+        return;
+    }
+    beginAirAttempt(fs);
+}
+
+void Sim::beginAirAttempt(const FreeplaySettings& fs) {
+    if (!arena_ || !car_ || !arena_->ball) return;
+
+    // Car: blue half, facing downfield (+Y), so freeplay's launch direction
+    // sends the ball away from us along the pitch.
+    const float yaw = 0.5f * (float)M_PI;
+    CarState s = car_->GetState();
+    s.pos = toVec(V3(0, kAirCarY, RLConst::CAR_SPAWN_REST_Z));
+    s.rotMat = Angle(yaw, 0, 0).ToRotMat();
+    s.vel = Vec(0, 0, 0);
+    s.angVel = Vec(0, 0, 0);
+    s.flipRelTorque = Vec(0, 0, 0);
+    s.isOnGround = true;
+    s.hasJumped = false;
+    s.hasDoubleJumped = false;
+    s.hasFlipped = false;
+    s.isFlipping = false;
+    s.isJumping = false;
+    s.isAutoFlipping = false;
+    s.autoFlipTimer = 0;
+    s.jumpTime = 0;
+    s.flipTime = 0;
+    s.airTime = 0;
+    s.airTimeSinceJump = 0;
+    s.boost = 100;
+    s.isBoosting = false;
+    s.boostingTime = 0;
+    s.isDemoed = false;
+    s.isSupersonic = false;
+    s.supersonicTime = 0;
+    s.handbrakeVal = 0;
+    s.worldContact.hasContact = true;
+    s.worldContact.contactNormal = Vec(0, 0, 1);
+    car_->SetState(s);
+    car_->controls = CarControls();
+
+    // Ball: two car lengths ahead and launched with the freeplay settings.
+    const float dirY = kAirCarY < 0.0f ? 1.0f : -1.0f;
+    const float ang = clampf(fs.launchAngle, -90.0f, 90.0f) * (float)M_PI / 180.0f;
+    const float sp = clampf(fs.launchSpeed, 0.0f, 6000.0f);
+
+    BallState bs;
+    bs.pos = toVec(V3(0.0f, kAirCarY + dirY * kAirBallAhead, RLConst::BALL_REST_Z));
+    bs.rotMat = RotMat::GetIdentity();
+    bs.vel = Vec(0.0f, dirY * std::cos(ang) * sp, std::sin(ang) * sp);
+    bs.angVel = Vec(0, 0, 0);
+    arena_->ball->SetState(bs);
+    arena_->ball->_rigidBody.activate();
+
+    prevCar_ = curCar_ = car_->GetState();
+    prevBall_ = curBall_ = arena_->ball->GetState();
+    accum_ = 0.0;
+    lastSurfaceTick_ = ticksSimulated;
+    lastHitTick_ = ~0ULL;
+    ballHitAge_ = 999.0f;
+    flipResetHeld_ = false;
+    flipResetAge_ = 0.0f;
+
+    air_.phase = 0;
+    air_.time = 0.0f;
+    air_.stopReason = 0;
+}
+
+void Sim::updateAirDribble(bool carHitThisTick) {
+    if (!air_.active) return;
+
+    auto finish = [&](int reason) {
+        air_.phase = 2;
+        air_.stopReason = reason;
+        if (air_.time > air_.best) air_.best = air_.time;
+    };
+
+    if (air_.phase == 0) {
+        // Only an actual car-ball touch starts the run; the launch itself
+        // does not count.
+        if (carHitThisTick) {
+            air_.phase = 1;
+            air_.time = 0.0f;
+        }
+        return;
+    }
+
+    if (air_.phase != 1) return;
+
+    air_.time += tickDt;
+
+    // The floor is the only surface left in the flat arena.
+    if (curBall_.pos.z <= ballR_ + kAirGroundMargin) {
+        finish(1);
+        return;
+    }
+
+    // Mid-air touches keep the run alive; touching the ball from the ground
+    // ends it.
+    if (carHitThisTick && curCar_.isOnGround) finish(2);
+}
+
+void Sim::enterFlatArena() {
+    if (!arena_ || !flatRemovedRBs_.empty()) return;
+
+    // Keep only the flat floor plane (normal +Z) and remove the soccar hull:
+    // collision meshes, ceiling, side walls, ramps, goals and net geometry.
+    for (btRigidBody* rb : arena_->_worldCollisionRBs) {
+        auto* plane = dynamic_cast<btStaticPlaneShape*>(rb->getCollisionShape());
+        if (plane && plane->getPlaneNormal().z() > 0.99f) continue;
+        arena_->_bulletWorld.removeRigidBody(rb);
+        flatRemovedRBs_.push_back(rb);
+    }
+}
+
+void Sim::leaveFlatArena() {
+    if (!arena_) {
+        flatRemovedRBs_.clear();
+        return;
+    }
+    for (btRigidBody* rb : flatRemovedRBs_)
+        arena_->_bulletWorld.addRigidBody(rb);
+    flatRemovedRBs_.clear();
 }

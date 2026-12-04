@@ -39,12 +39,26 @@ struct AimTabState {
     int hits = 0;
 };
 
+// State shared between the Air Dribble tab and the app loop. The UI only sets
+// one-shot requests; app.cpp owns the sim calls and mirrors the live state back.
+struct AirTabState {
+    bool startRequest = false;
+    bool stopRequest = false;
+    bool restartRequest = false;
+
+    bool active = false;
+    int phase = 0;        // 0 waiting, 1 running, 2 finished
+    float time = 0;
+    float best = 0;
+    int stopReason = 0;   // 1 ground, 2 grounded car touch
+};
+
 class SettingsUI {
 public:
     // Draws the settings window. Returns true if any setting value changed
     // (caller should re-apply things like vsync, and save).
     bool draw(Settings& settings, InputSystem& input, bool* pOpen, MapTabState& map,
-              AimTabState& aim);
+              AimTabState& aim, AirTabState& air);
 
     // True while a right-click "type a value" popup is showing, as of the
     // most recent draw(). app.cpp holds the menu's Escape while this is set,

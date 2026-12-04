@@ -32,6 +32,12 @@ game.
   resets it to zero and respawns the same target so you can retake the shot.
   Target hits and misses are tracked with best streak and accuracy, and the
   mode works on the default arena (loading it unloads any custom map).
+- **Air Dribble Challenge** — a flat arena with no walls or ceiling (**Settings
+  → Air Dribble**). The ball spawns about two car lengths ahead and is launched
+  with the same speed and angle as freeplay. The clock at the top of the screen
+  starts on your first touch and stops when the ball hits the floor or touches
+  you while you're on the floor; mid-air touches keep the run alive. The best
+  time is tracked for the session, and starting it unloads any custom map.
 - **Flip reset indicator** — Rocket League's glowing hollow disc under the
   car's underside while you're holding a reset taken off the ball: it flashes
   when your wheels plant mid-air and stays lit until you use the flip or land.
@@ -195,13 +201,15 @@ checkpoint (car and ball teleport there), and **Reset Shot** returns to the
 current one — whether you drove into it or stepped to it with those keys. On
 the default arena they keep the behaviour shown above. With the **Aim Trainer**
 active, **Reset Shot** re-arms the current attempt on the same target, while
-Launch Ball, Dribble and Take Possession are disabled.
+Launch Ball, Dribble and Take Possession are disabled. With the **Air Dribble
+Challenge** active, **Reset Shot** and **Launch Ball** relaunch the ball.
 
 ## Configuration
 
 All options live in the settings menu (`Esc`): camera, controls, freeplay,
-map, graphics, sound and bindings. Values follow Rocket League's published
-ranges and Psyonix's defaults, and are saved to `settings.json` on exit.
+aim trainer, air dribble, map, graphics, sound and bindings. Values follow
+Rocket League's published ranges and Psyonix's defaults, and are saved to
+`settings.json` on exit.
 
 ## Acknowledgments
 
