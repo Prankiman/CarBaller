@@ -15,7 +15,7 @@ enum class Action {
     AirRollLeft, AirRollRight, AirRollFree,
     Powerslide, Boost, Jump, BallCam,
     SwivelLeft, SwivelRight, SwivelUp, SwivelDown,
-    LaunchBall, Dribble, TakePossession, ResetShot,
+    LaunchBall, Dribble, TakePossession, ResetShot, RefillBoost,
     Pause, ToggleStats,
     COUNT_
 };
@@ -106,6 +106,8 @@ struct FreeplaySettings {
     int resetShotPreset = 0;       // index into presets
     float gameSpeed = 100.0f;      // 0..150 (%): global simulation speed
     int carBody = 0;               // 0 = Fennec body (Octane hitbox), 1 = Dominus
+    bool unlimitedBoost = true;    // boost never drains while held
+    float refillAmount = 100.0f;   // Refill Boost key sets the meter to this (0..100)
 };
 
 struct GraphicsSettings {

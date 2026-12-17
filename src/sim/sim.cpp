@@ -216,11 +216,13 @@ void Sim::stepOnce() {
     // and it is what the camera uses to keep its eye out of the floor.
     if (mapLoaded_ && curCar_.isOnGround) mapFloorZ_ = curCar_.pos.z - kCarRestZ;
 
-    // boost never drains (also guarantees full meter even if mutator is bypassed)
-    if (curCar_.boost < 100) {
-        curCar_.boost = 100;
+    // Unlimited boost keeps the meter full; with it off RocketSim drains the
+    // tank at the real RL rate while the boost key is held (see
+    // applyFreeplaySettings / MutatorConfig::boostUsedPerSecond).
+    if (unlimitedBoost_ && curCar_.boost < RLConst::BOOST_MAX) {
+        curCar_.boost = RLConst::BOOST_MAX;
         RocketSim::CarState s = car_->GetState();
-        s.boost = 100;
+        s.boost = RLConst::BOOST_MAX;
         car_->SetState(s);
     }
 
@@ -685,6 +687,32 @@ void Sim::takePossession() {
     bs.angVel = Vec(0, 0, 0);
     arena_->ball->SetState(bs);
     prevBall_ = curBall_ = arena_->ball->GetState();
+}
+
+void Sim::applyFreeplaySettings(const FreeplaySettings& fs) {
+    unlimitedBoost_ = fs.unlimitedBoost;
+    if (arena_) {
+        // RocketSim's real-RL burn rate is RLConst::BOOST_USED_PER_SECOND
+        // (BOOST_MAX / 3, i.e. a full 100 tank lasts 3 seconds of boosting).
+        // Unlimited boost is RocketSim's freeplay preset: no drain at all.
+        arena_->_mutatorConfig.boostUsedPerSecond =
+            fs.unlimitedBoost ? 0.0f : RLConst::BOOST_USED_PER_SECOND;
+        arena_->_mutatorConfig.carSpawnBoostAmount = RLConst::BOOST_MAX;
+    }
+    // Turning unlimited off leaves whatever is in the tank; turning it on (or
+    // restarting a freeplay session) tops it up immediately.
+    if (fs.unlimitedBoost) refillBoost(RLConst::BOOST_MAX);
+}
+
+void Sim::refillBoost(float amount) {
+    if (!car_) return;
+    const float target =
+        unlimitedBoost_ ? RLConst::BOOST_MAX
+                        : clampf(amount, 0.0f, RLConst::BOOST_MAX);
+    CarState s = car_->GetState();
+    s.boost = target;
+    car_->SetState(s);
+    curCar_.boost = target;
 }
 
 void Sim::applyControlSettings(const ControlSettings& cs) {

@@ -409,6 +409,14 @@ void drawFreeplayTab(FreeplaySettings& f, bool& changed, bool& entryOpen) {
             "Angle of the launched ball: 0 = straight downfield, 90 = straight "
             "up, negative = angled back down.");
 
+    check("Unlimited Boost", &f.unlimitedBoost, changed,
+          "When ticked, boost never drains while held. When unticked, holding "
+          "boost burns it at Rocket League's real rate (33.3 per second, so a "
+          "full tank lasts 3 seconds).");
+    sliderF("Refill Amount", &f.refillAmount, 0.0f, 100.0f, "%.0f", changed, entryOpen,
+            "How much boost the Refill Boost hotkey puts in the tank (0 - 100). "
+            "Default key: F / D-Pad Up.");
+
     int preset = f.resetShotPreset;
     comboIndex("Reset Shot", &preset, 6, kPresets, changed,
                "Where 'Reset Shot' teleports the car; the ball is always reset "

@@ -33,6 +33,7 @@ const char* actionName(Action a) {
         case Action::Dribble: return "Start Dribble";
         case Action::TakePossession: return "Take Possession";
         case Action::ResetShot: return "Reset Shot";
+        case Action::RefillBoost: return "Refill Boost";
         case Action::Pause: return "Pause / Menu";
         case Action::ToggleStats: return "Toggle Stats";
         default: return "?";
@@ -62,6 +63,7 @@ Bindings Bindings::defaults() {
     constexpr int SC_W = 26, SC_A = 4, SC_S = 22, SC_D = 7;
     constexpr int SC_Q = 20, SC_E = 8, SC_SHIFT = 225, SC_SPACE = 44;
     constexpr int SC_B = 5, SC_V = 25, SC_T = 23, SC_R = 21, SC_ESC = 41, SC_F3 = 60; // F3
+    constexpr int SC_F = 9;   // Refill Boost
     constexpr int SC_LEFT = 80, SC_RIGHT = 79, SC_UP = 82, SC_DOWN = 81;
 
     b.set(Action::Throttle, {K(SC_W), Binding{BindType::PadAxis, 5 /*RT*/, 1}});
@@ -87,6 +89,7 @@ Bindings Bindings::defaults() {
     b.set(Action::Dribble, {K(SC_V), P(7 /*LS click*/)});
     b.set(Action::TakePossession, {K(SC_T), P(8 /*RS click*/)});
     b.set(Action::ResetShot, {K(SC_R), P(12 /*D-Pad Down*/)});
+    b.set(Action::RefillBoost, {K(SC_F), P(11 /*D-Pad Up*/)});
     b.set(Action::Pause, {K(SC_ESC), P(6 /*Start*/)});
     b.set(Action::ToggleStats, {K(SC_F3)});
     return b;
@@ -140,6 +143,8 @@ bool Settings::save(const std::string& path) const {
         {"launchSpeed", freeplay.launchSpeed}, {"launchAngle", freeplay.launchAngle},
         {"resetShotPreset", freeplay.resetShotPreset},
         {"gameSpeed", freeplay.gameSpeed}, {"carBody", freeplay.carBody},
+        {"unlimitedBoost", freeplay.unlimitedBoost},
+        {"refillAmount", freeplay.refillAmount},
     };
     j["graphics"] = {
         {"vsync", gfx.vsync}, {"fpsCap", gfx.fpsCap},
@@ -231,6 +236,9 @@ bool Settings::load(const std::string& path) {
             c.value("resetShotPreset", c.value("takePositionPreset", freeplay.resetShotPreset));
         freeplay.gameSpeed = c.value("gameSpeed", freeplay.gameSpeed);
         freeplay.carBody = c.value("carBody", freeplay.carBody);
+        freeplay.unlimitedBoost =
+            c.value("unlimitedBoost", freeplay.unlimitedBoost);
+        freeplay.refillAmount = c.value("refillAmount", freeplay.refillAmount);
     }
     if (j.contains("graphics")) {
         auto& c = j["graphics"];
@@ -317,6 +325,7 @@ bool Settings::load(const std::string& path) {
     freeplay.launchAngle = clampf(freeplay.launchAngle, -90.0f, 90.0f);
     freeplay.gameSpeed = clampf(freeplay.gameSpeed, 0.0f, 150.0f);
     if (freeplay.carBody < 0 || freeplay.carBody > 1) freeplay.carBody = 0;
+    freeplay.refillAmount = clampf(freeplay.refillAmount, 0.0f, 100.0f);
     gfx.wallOpacity = clampf(gfx.wallOpacity, 0.0f, 1.0f);
     carControl.rounds = std::max(1, std::min(50, carControl.rounds));
     carControl.approachSpeed = clampf(carControl.approachSpeed, 400.0f, 6000.0f);

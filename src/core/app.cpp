@@ -363,6 +363,7 @@ int runApp(int argc, char** argv) {
         return 1;
     }
     a.sim.applyControlSettings(a.settings.ctrl);
+    a.sim.applyFreeplaySettings(a.settings.freeplay);
 
     // ---- renderer
     if (!a.renderer.init(meshDir, findModelDir(), a.activeCarBody)) {
@@ -553,6 +554,10 @@ int runApp(int argc, char** argv) {
                     a.sim.resetShot(a.settings.freeplay.resetShotPreset);
                 }
                 a.camResetPending = true;
+            }
+            if (a.input.pressed(Action::RefillBoost) && !onAim && !onAir &&
+                !onCC) {
+                a.sim.refillBoost(a.settings.freeplay.refillAmount);
             }
         }
 
@@ -1076,6 +1081,7 @@ int runApp(int argc, char** argv) {
                                   a.airTab, a.carControlTab)) {
                 a.needSave = true;
                 a.sim.applyControlSettings(a.settings.ctrl);
+                a.sim.applyFreeplaySettings(a.settings.freeplay);
                 applyGraphics(a);
                 a.audio.setMasterVolume(a.settings.sound.volume);
 
@@ -1086,6 +1092,7 @@ int runApp(int argc, char** argv) {
                     a.sim.shutdown();
                     if (a.sim.init(meshDir, a.activeCarBody)) {
                         a.sim.applyControlSettings(a.settings.ctrl);
+                        a.sim.applyFreeplaySettings(a.settings.freeplay);
                         a.renderer.rebuildAssets(meshDir, findModelDir(),
                                                  a.activeCarBody);
                         const RocketSim::CarConfig& cfg = a.sim.car()->config;

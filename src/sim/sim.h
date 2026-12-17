@@ -193,6 +193,12 @@ public:
     void cycleSession(int delta);
 
     void applyControlSettings(const ControlSettings& cs);
+    // Freeplay boost options: unlimited boost, or real Rocket League burn
+    // (33.3 per second while boosting) plus the Refill Boost key's target.
+    void applyFreeplaySettings(const FreeplaySettings& fs);
+    // Set the car's boost meter to `amount` (clamped to 0..100). Used by the
+    // Refill Boost hotkey; an active session keeps unlimited boost full.
+    void refillBoost(float amount);
 
     // --- built-in aim trainer -------------------------------------------
     // Starts / stops the target-panel mode. Starting drops any custom map and
@@ -323,6 +329,7 @@ private:
     float ballHitAge_ = 999.0f;      // seconds since the last car-ball contact
     uint64_t lastSurfaceTick_ = 0;   // thud cooldown (~67 ms)
     float ballR_ = 91.25f;           // soccar ball radius, set in init()
+    bool unlimitedBoost_ = true;     // freeplay: boost never drains
 
     // Flip reset indicator state (drawn by the renderer, see stepOnce).
     bool flipResetHeld_ = false;

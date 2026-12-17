@@ -11,7 +11,13 @@ shoot in a lightweight sandbox built on the open-source Rocket League physics
 simulation — with a camera, settings and control feel tuned to match the real
 game.
 
-![Gameplay](docs/screenshots/gameplay.png)
+| Freeplay | Aim Trainer |
+| :---: | :---: |
+| <img src="docs/screenshots/freeplay.png" alt="Freeplay" width="600"> | <img src="docs/screenshots/aim-trainer.png" alt="Aim Trainer" width="600"> |
+
+| Car Control Trainer | Air Dribble Challenge |
+| :---: | :---: |
+| <img src="docs/screenshots/car-control.png" alt="Car Control Trainer" width="600"> | <img src="docs/screenshots/air-dribble.png" alt="Air Dribble Challenge" width="600"> |
 
 ## Features
 
@@ -19,7 +25,9 @@ game.
   Octane hitbox; honest flip-canceling that never half-flips for you.
 - **Rocket League camera** — ball cam / car cam, RL-accurate settings ranges
   (Liquipedia) with Psyonix v1.74 defaults, instant snap-back, mouse or key swivel.
-- **Freeplay toolkit** — infinite boost, launch the ball at any angle
+- **Freeplay toolkit** — unlimited boost toggle or real Rocket League boost
+  burn (33.3/s while boosting), a Refill Boost hotkey that tops the tank up to
+  a configurable amount, launch the ball at any angle
   (−90°…+90°, straight up included) from wherever it already lies, dribble
   mode, Take Possession (drop the ball right in front of your car), Reset
   Shot presets (kickoff corners, midfield, aerial drop, goal line) and a
@@ -93,16 +101,6 @@ game.
   the default arena with an error toast in the top-right.
 - **Lightweight** — flat-shaded OpenGL 3.3, MSAA & particle quality options,
   no game install required.
-
-## Screenshots
-
-| Settings: Camera | Settings: Freeplay |
-| :---: | :---: |
-| <img src="docs/screenshots/settings-camera.png" width="380"> | <img src="docs/screenshots/settings-freeplay.png" width="380"> |
-
-| Settings: Bindings | Settings: Graphics |
-| :---: | :---: |
-| <img src="docs/screenshots/settings-bindings.png" width="380"> | <img src="docs/screenshots/settings-graphics.png" width="380"> |
 
 ## Build
 
@@ -200,16 +198,18 @@ to keep it out of the source tree.
 | Start Dribble | `V` | LS click |
 | Take Possession | `T` | RS click |
 | Reset Shot | `R` | D-Pad Down |
+| Refill Boost | `F` | D-Pad Up |
 | Menu | `Esc` | Start |
 | Stats overlay | `F3` | — |
 
 Everything — including each stick direction — is rebindable in the in-game
 **Bindings** tab.
 
-With a custom map loaded (**Settings → Map**) the last four actions change
-meaning: **Launch Ball** and **Take Possession** step to the previous / next
-checkpoint (car and ball teleport there), and **Reset Shot** returns to the
-current one — whether you drove into it or stepped to it with those keys. On
+With a custom map loaded (**Settings → Map**) **Launch Ball** and **Take
+Possession** change meaning: they step to the previous / next checkpoint (car
+and ball teleport there) while **Reset Shot** returns to the current one —
+whether you drove into it or stepped to it with those keys. **Refill Boost**
+keeps its freeplay meaning everywhere except the built-in trainer modes. On
 the default arena they keep the behaviour shown above. With the **Aim Trainer**
 active, **Reset Shot** re-arms the current attempt on the same target, while
 Launch Ball, Dribble and Take Possession are disabled. With the **Air Dribble
@@ -223,7 +223,9 @@ stays suspended in place, so drive only with the air controls.
 All options live in the settings menu (`Esc`): camera, controls, freeplay,
 aim trainer, air dribble, car control, map, graphics, sound and bindings.
 Values follow Rocket League's published ranges and Psyonix's defaults, and are
-saved to `settings.json` on exit. The **Car Control** tab holds the round count,
+saved to `settings.json` on exit. The **Freeplay** tab holds the **Unlimited
+Boost** toggle and the **Refill Amount** used by the Refill Boost hotkey. The
+**Car Control** tab holds the round count,
 ghost approach speed, minimum passing score, repeat-failed-target option, the
 recommended-controls overlay toggle, standard vs reactive stick guidance, and
 whether the standard DAR hint uses both directions, left only or right only.
