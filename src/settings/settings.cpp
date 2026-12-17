@@ -158,6 +158,15 @@ bool Settings::save(const std::string& path) const {
         {"ballTargetY", misc.ballTargetY},
         {"hitMarker", misc.hitMarker},
     };
+    j["carControl"] = {
+        {"rounds", carControl.rounds},
+        {"approachSpeed", carControl.approachSpeed},
+        {"minPassScore", carControl.minPassScore},
+        {"repeatFail", carControl.repeatFail},
+        {"showGuidance", carControl.showGuidance},
+        {"darSide", carControl.darSide},
+        {"guidanceMode", carControl.guidanceMode},
+    };
 
     json jb;
     for (auto& [a, list] : binds.binds) {
@@ -252,6 +261,17 @@ bool Settings::load(const std::string& path) {
         misc.stickTrail = std::max(20, std::min(400, misc.stickTrail));
         misc.stickOverlaySize = std::max(150, std::min(600, misc.stickOverlaySize));
     }
+    if (j.contains("carControl")) {
+        auto& c = j["carControl"];
+        carControl.rounds = c.value("rounds", carControl.rounds);
+        carControl.approachSpeed = c.value("approachSpeed", carControl.approachSpeed);
+        carControl.minPassScore = c.value("minPassScore", carControl.minPassScore);
+        carControl.repeatFail = c.value("repeatFail", carControl.repeatFail);
+        carControl.showGuidance = c.value("showGuidance", carControl.showGuidance);
+        carControl.darSide = c.value("darSide", carControl.darSide);
+        carControl.guidanceMode =
+            c.value("guidanceMode", carControl.guidanceMode);
+    }
     if (j.contains("bindings")) {
         // binds already starts at the defaults (Settings::binds), so an action
         // the file does not pin down - including one saved as an empty list,
@@ -298,6 +318,11 @@ bool Settings::load(const std::string& path) {
     freeplay.gameSpeed = clampf(freeplay.gameSpeed, 0.0f, 150.0f);
     if (freeplay.carBody < 0 || freeplay.carBody > 1) freeplay.carBody = 0;
     gfx.wallOpacity = clampf(gfx.wallOpacity, 0.0f, 1.0f);
+    carControl.rounds = std::max(1, std::min(50, carControl.rounds));
+    carControl.approachSpeed = clampf(carControl.approachSpeed, 400.0f, 6000.0f);
+    carControl.minPassScore = clampf(carControl.minPassScore, 0.0f, 100.0f);
+    carControl.darSide = std::max(0, std::min(2, carControl.darSide));
+    carControl.guidanceMode = std::max(0, std::min(1, carControl.guidanceMode));
 
     return true;
 }

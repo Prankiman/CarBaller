@@ -93,6 +93,53 @@ struct AirDribbleState {
     int stopReason = 0;   // 1 = ball hit the ground, 2 = grounded car touch
 };
 
+// Built-in "car control trainer" (after TKO's Freeplay Directional Analog
+// Training): the player's car is suspended in mid-air while ghost cars fly in
+// from downfield with a random orientation. When a ghost reaches the player,
+// the angular difference between the player's car and the ghost is scored.
+struct CarControlState {
+    bool active = false;
+    int phase = 0;                 // 0 = ghost flying in, 1 = result pause, 2 = done
+    int rounds = 10;               // matches in this session
+    int round = 1;                 // current match (1-based)
+    int passed = 0;
+    int attempts = 0;
+    float approachSpeed = 1500.0f; // uu/s
+    float minPassScore = 80.0f;    // percent
+    bool repeatFail = true;
+    int darSide = 0;               // 0 = both, 1 = left only, 2 = right only
+    int guidanceMode = 0;          // 0 = standard, 1 = reactive stick-only
+    int darInput = 0;              // actual held DAR: -1 left, +1 right, 0 none
+
+    float resultDelay = 0;
+    int lastResult = 0;            // 1 = pass, -1 = fail, 0 = none
+    float lastScore = 0;
+    float lastAngle = 0;           // degrees between the two orientations
+    bool lastPass = false;
+    float scoreSum = 0;
+    float bestScore = 0;
+
+    // Live orientation error / score while the ghost is still approaching.
+    float liveScore = 0;
+    float liveAngle = 0;
+
+    // World-space anchor (the player hangs here) and ghost pose.
+    V3 anchor;
+    V3 targetF{0, 1, 0}, targetR{0, 0, 1}, targetU{1, 0, 0};
+    float progress = 0;            // 0 at spawn .. 1 at contact
+    V3 clonePos;
+    V3 cloneF{0, 1, 0}, cloneR{0, 0, 1}, cloneU{1, 0, 0};
+
+    // Recommended controls, derived from the orientation error. Stick values
+    // use the screen/stick convention (+x right, +y down); guideRoll is
+    // -1 = air-roll left .. +1 = air-roll right.
+    float guideStickX = 0;
+    float guideStickY = 0;
+    float guideRoll = 0;
+    float guideMagnitude = 0;      // overall strength 0..1
+    bool guideValid = false;
+};
+
 class Sim {
 public:
     // meshDir: folder that contains "soccar/*.cmf"
@@ -174,6 +221,22 @@ public:
     bool airDribbleActive() const { return air_.active; }
     const AirDribbleState& airDribbleState() const { return air_; }
 
+    // --- built-in car control trainer -----------------------------------
+    // Starts a fresh session: the car is suspended mid-air, the ball and any
+    // custom map are cleared, and the first ghost is rolled. Stopping puts the
+    // car back on the ground in normal freeplay.
+    void startCarControlTrainer(const CarControlSettings& cs);
+    void stopCarControlTrainer();
+    // Restart from round 1 with the current settings.
+    void restartCarControlTrainer(const CarControlSettings& cs);
+    bool carControlActive() const { return cc_.active; }
+    const CarControlState& carControlState() const { return cc_; }
+    // Live edits from the settings tab: speed / pass threshold / repeat / rounds.
+    void applyCarControlSettings(const CarControlSettings& cs);
+    // Currently held directional air-roll input (-1 left, +1 right, 0 none),
+    // used by the reactive stick-only guidance mode.
+    void setCarControlDarInput(int dir) { cc_.darInput = dir; }
+
     // Called once per ball hit while stepping
     std::function<void(const BallHitEvent&)> onBallHit;
 
@@ -230,6 +293,17 @@ private:
     void enterFlatArena();
     void leaveFlatArena();
 
+    // Car control trainer helpers (see CarControlState above).
+    void spawnCarControlTarget();
+    void beginCarControlAttempt(bool newTarget);
+    void updateCarControl();
+    void resolveCarControlAttempt();
+    // Pin the car to its anchor after each physics step, keeping its rotation
+    // and angular velocity (endless air control without gravity or drift).
+    void holdCarControlCar();
+    void placeCarControlCar();
+    void updateCarControlGuidance();
+
     RocketSim::Arena* arena_ = nullptr;
     RocketSim::Car* car_ = nullptr;
 
@@ -265,4 +339,8 @@ private:
     // Built-in air dribble challenge state.
     AirDribbleState air_;
     std::vector<btRigidBody*> flatRemovedRBs_;
+
+    // Built-in car control trainer state.
+    CarControlState cc_;
+    std::mt19937 ccRng_{std::random_device{}()};
 };

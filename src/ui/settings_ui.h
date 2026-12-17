@@ -53,12 +53,34 @@ struct AirTabState {
     int stopReason = 0;   // 1 ground, 2 grounded car touch
 };
 
+// State shared between the Car Control tab and the app loop.
+struct CarControlTabState {
+    bool startRequest = false;
+    bool stopRequest = false;
+    bool restartRequest = false;
+
+    bool active = false;
+    int phase = 0;        // 0 ghost inbound, 1 result pause, 2 complete
+    int round = 1;
+    int rounds = 1;
+    int passed = 0;
+    int attempts = 0;
+    float lastScore = 0;
+    float lastAngle = 0;
+    float liveScore = 0;
+    float liveAngle = 0;
+    float average = 0;
+    float bestScore = 0;
+    int lastResult = 0;
+    bool lastPass = false;
+};
+
 class SettingsUI {
 public:
     // Draws the settings window. Returns true if any setting value changed
     // (caller should re-apply things like vsync, and save).
     bool draw(Settings& settings, InputSystem& input, bool* pOpen, MapTabState& map,
-              AimTabState& aim, AirTabState& air);
+              AimTabState& aim, AirTabState& air, CarControlTabState& carControl);
 
     // True while a right-click "type a value" popup is showing, as of the
     // most recent draw(). app.cpp holds the menu's Escape while this is set,

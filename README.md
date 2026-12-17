@@ -38,6 +38,17 @@ game.
   starts on your first touch and stops when the ball hits the floor or touches
   you while you're on the floor; mid-air touches keep the run alive. The best
   time is tracked for the session, and starting it unloads any custom map.
+- **Car Control Trainer** — a TKO-style directional air-control drill
+  (**Settings → Car Control**). Your car hangs in mid-air while ghost cars fly
+  in from downfield with a random orientation; at contact your orientation is
+  scored against the ghost's. Choose the number of rounds, how fast the ghosts
+  approach, and the minimum score that counts as a pass, and optionally make a
+  failed orientation repeat until you match it. A toggleable overlay shows the
+  recommended left-stick push plus directional-air-roll direction and
+  strength, derived from the live orientation error, or a reactive stick-only
+  mode that reacts to the directional air-roll you are holding. When all
+  rounds are done, a centred summary shows your average accuracy, best score
+  and pass count until you restart.
 - **Flip reset indicator** — Rocket League's glowing hollow disc under the
   car's underside while you're holding a reset taken off the ball: it flashes
   when your wheels plant mid-air and stays lit until you use the flip or land.
@@ -202,14 +213,20 @@ current one — whether you drove into it or stepped to it with those keys. On
 the default arena they keep the behaviour shown above. With the **Aim Trainer**
 active, **Reset Shot** re-arms the current attempt on the same target, while
 Launch Ball, Dribble and Take Possession are disabled. With the **Air Dribble
-Challenge** active, **Reset Shot** and **Launch Ball** relaunch the ball.
+Challenge** active, **Reset Shot** and **Launch Ball** relaunch the ball. With
+the **Car Control Trainer** active, **Reset Shot** restarts the session from
+round one, and Launch Ball, Dribble and Take Possession are disabled; your car
+stays suspended in place, so drive only with the air controls.
 
 ## Configuration
 
 All options live in the settings menu (`Esc`): camera, controls, freeplay,
-aim trainer, air dribble, map, graphics, sound and bindings. Values follow
-Rocket League's published ranges and Psyonix's defaults, and are saved to
-`settings.json` on exit.
+aim trainer, air dribble, car control, map, graphics, sound and bindings.
+Values follow Rocket League's published ranges and Psyonix's defaults, and are
+saved to `settings.json` on exit. The **Car Control** tab holds the round count,
+ghost approach speed, minimum passing score, repeat-failed-target option, the
+recommended-controls overlay toggle, standard vs reactive stick guidance, and
+whether the standard DAR hint uses both directions, left only or right only.
 
 ## Acknowledgments
 

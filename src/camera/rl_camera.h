@@ -47,6 +47,9 @@ public:
     // camera widens it with speed and pops it at supersonic, so the renderer
     // must use this instead of the raw setting.
     float viewFov() const { return viewFovDeg_; }
+    // Fixed-camera modes (car-control trainer) drive the public eye/target/up
+    // directly; this keeps the renderer's FOV in sync with them.
+    void setViewFov(float deg) { viewFovDeg_ = deg; }
 
     V3 eye, target;
     V3 up{0, 0, 1};   // rolled camera up vector (ground roll / air roll)

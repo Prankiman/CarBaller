@@ -515,6 +515,110 @@ void drawAirTab(AirTabState& air, FreeplaySettings& f, bool& changed, bool& entr
     ImGui::BulletText("Mid-air touches do not stop the clock.");
 }
 
+void drawCarControlTab(CarControlTabState& cc, CarControlSettings& cfg, bool& changed,
+                       bool& entryOpen, bool mapLoaded) {
+    ImGui::TextWrapped(
+        "TKO-style directional car control practice. Your car hangs in mid-air "
+        "while ghost cars fly in from downfield with a random orientation. "
+        "Rotate to match the ghost before it reaches you - your score is how "
+        "close your orientation is to its orientation.");
+    ImGui::TextWrapped(
+        "The optional overlay shows the recommended left-stick push, which "
+        "directional air roll to hold, and how hard to hold it.");
+
+    ImGui::Separator();
+
+    if (cc.active) {
+        if (cc.phase == 2)
+            ImGui::TextColored(ImVec4(0.45f, 1.0f, 0.45f, 1.0f),
+                               "Session complete");
+        else
+            ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "Trainer active");
+
+        ImGui::Text("Round %d / %d", cc.round, cc.rounds);
+        ImGui::SameLine(150.0f);
+        ImGui::Text("Passed: %d", cc.passed);
+        ImGui::Text("Live match: %.0f%% (%.1f deg off)", cc.liveScore, cc.liveAngle);
+        ImGui::Text("Last: %.0f%% (%.1f deg)  %s", cc.lastScore, cc.lastAngle,
+                    cc.lastResult == 0 ? "" : (cc.lastPass ? "PASS" : "FAIL"));
+        ImGui::SameLine(280.0f);
+        ImGui::Text("Best: %.0f%%", cc.bestScore);
+        if (cc.attempts > 0)
+            ImGui::Text("Average: %.0f%% over %d attempt(s)", cc.average, cc.attempts);
+
+        if (ImGui::Button("Restart Session")) cc.restartRequest = true;
+        ImGui::SameLine();
+        if (ImGui::Button("Stop / Back to Freeplay")) cc.stopRequest = true;
+    } else {
+        if (ImGui::Button("Start Car Control Trainer")) cc.startRequest = true;
+        ImGui::SameLine();
+        ImGui::TextDisabled("Ghosts fly at you; match their orientation.");
+        if (mapLoaded)
+            ImGui::TextDisabled("Starting will unload the current custom map.");
+    }
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Session settings");
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Rounds");
+    ImGui::SameLine();
+    ImGui::PushItemWidth(-FLT_MIN);
+    if (ImGui::SliderInt("##ccRounds", &cfg.rounds, 1, 50, "%d",
+                         ImGuiSliderFlags_AlwaysClamp))
+        changed = true;
+    if (typedValuePopup("##ccRounds", &cfg.rounds, 1, 50, entryOpen)) changed = true;
+    ImGui::PopItemWidth();
+    ImGui::SetItemTooltip(
+        "How many ghosts to face. A pass advances to the next round; a fail "
+        "advances only when 'Repeat Latest Fail' is off.");
+
+    sliderF("Approach Speed", &cfg.approachSpeed, 400.0f, 6000.0f, "%.0f uu/s",
+            changed, entryOpen,
+            "How fast the ghost covers the approach. Lower is slower and easier "
+            "to read; higher leaves less time to rotate.");
+
+    sliderF("Minimum Pass Score", &cfg.minPassScore, 0.0f, 100.0f, "%.0f%%",
+            changed, entryOpen,
+            "Orientation match needed for a round to count as a pass. 100% is a "
+            "perfect match, 0% accepts anything. The score is 100% minus 100/180 "
+            "of the angle between the two car orientations.");
+
+    check("Repeat Latest Fail Until Success", &cfg.repeatFail, changed,
+          "When a ghost is missed, the same orientation comes back until you "
+          "pass it instead of moving on to a new random one.");
+
+    check("Show Control Guidance", &cfg.showGuidance, changed,
+          "Draw the recommended left-stick direction and directional air roll "
+          "direction/strength while the trainer is active.");
+
+    static const char* kGuideModes[] = {"Standard (stick + DAR)",
+                                        "Reactive (stick only)"};
+    comboIndex("Guidance Mode", &cfg.guidanceMode, 2, kGuideModes, changed,
+               "Standard suggests the shortest rotation with both stick and "
+               "DAR. Reactive never suggests DAR; it suggests only the left "
+               "stick, reacting to the directional air roll you are holding.");
+
+    static const char* kDarSides[] = {"Both directions", "Left only", "Right only"};
+    comboIndex("DAR Side", &cfg.darSide, 3, kDarSides, changed,
+               "Restrict the DAR hint to one directional air roll key. 'Both' "
+               "hints whichever direction the shortest rotation needs. Used "
+               "in Standard guidance mode.");
+
+    // kCcSpawnDistance - kCcContactAhead in sim.cpp: the ghost scores about
+    // one car length in front of the player.
+    const float travel = 4840.0f / std::max(1.0f, cfg.approachSpeed);
+    ImGui::TextDisabled("At %.0f uu/s each ghost takes %.2f s to arrive.",
+                        cfg.approachSpeed, travel);
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Controls");
+    ImGui::BulletText("Pitch / yaw / air roll normally to match the ghost.");
+    ImGui::BulletText("Jump, throttle and boost are disabled while suspended.");
+    ImGui::BulletText("Reset Shot restarts the whole session.");
+    ImGui::BulletText("Launch Ball / Take Possession are disabled while active.");
+}
+
 void drawGarageTab(FreeplaySettings& f, bool& changed, bool& entryOpen) {
     static const char* kCarBodies[] = {"Fennec (Octane hitbox)", "Dominus"};
     int car = f.carBody;
@@ -792,7 +896,7 @@ void drawResetTab(Settings& settings, InputSystem& input, bool& changed) {
 // ------------------------------------------------------------------------ draw
 
 bool SettingsUI::draw(Settings& settings, InputSystem& input, bool* pOpen, MapTabState& map,
-                      AimTabState& aim, AirTabState& air) {
+                      AimTabState& aim, AirTabState& air, CarControlTabState& carControl) {
     anyChanged = false;
     bool& changed = anyChanged;
     // Recomputed every frame by whichever popup is up, so a closed menu or a
@@ -840,6 +944,13 @@ bool SettingsUI::draw(Settings& settings, InputSystem& input, bool* pOpen, MapTa
         if (ImGui::BeginTabItem("Air Dribble")) {
             ImGui::PushID("Air Dribble");
             drawAirTab(air, settings.freeplay, changed, entryOpen, map.loaded);
+            ImGui::PopID();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Car Control")) {
+            ImGui::PushID("Car Control");
+            drawCarControlTab(carControl, settings.carControl, changed, entryOpen,
+                              map.loaded);
             ImGui::PopID();
             ImGui::EndTabItem();
         }

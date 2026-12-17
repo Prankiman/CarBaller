@@ -20,6 +20,9 @@ struct RenderParams {
     float wallOpacity = 1.0f;   // 0..1 shell opacity when camera is outside
     bool flatArena = false;      // air dribble: draw floor/markings only
     const AimTrainerState* aim = nullptr;  // built-in aim trainer panel/target
+    // Car control trainer: the incoming ghost car, plus a cue to hide the ball
+    // (it plays no part in the mode).
+    const CarControlState* carControl = nullptr;
 };
 
 class Renderer {
@@ -54,9 +57,14 @@ public:
     float lastFovX = 110.0f * (float)M_PI / 180.0f;
 
 private:
-    void drawLit(const GpuMesh& mesh, const M4& model, int mode, float alpha = 1.0f);
+    void drawLit(const GpuMesh& mesh, const M4& model, int mode, float alpha = 1.0f,
+                 const V3& tint = V3(1, 1, 1));
     void drawUnlit(const GpuMesh& mesh, const M4& model, float alphaMul,
                    bool additive, bool textured = false);
+    // Draw the car body + its four wheels from a frame transform. Used for the
+    // player's car and for each incoming car-control ghost (with a tint).
+    void drawCar(const M4& model, const V3& tint, bool spinWheels, float steer,
+                 float dt, float signedSpeed, bool onGround);
 
     // One drawn instance of custom map geometry: its local -> world transform
     // plus the world AABB that transform produces, for frustum culling.

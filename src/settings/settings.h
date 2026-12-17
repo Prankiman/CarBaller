@@ -121,6 +121,18 @@ struct SoundSettings {
     float volume = 0.7f;        // 0..1 master SFX volume
 };
 
+// TKO-style car-control trainer: the car hangs in mid-air while ghost cars fly
+// in from downfield. At contact your orientation is scored against the ghost's.
+struct CarControlSettings {
+    int rounds = 10;               // scored matches per session (1..50)
+    float approachSpeed = 1500.0f; // ghost travel speed in uu/s (400..6000)
+    float minPassScore = 80.0f;    // 0..100; orientation match needed to pass
+    bool repeatFail = true;        // retry the same orientation until it passes
+    bool showGuidance = true;      // recommended stick + DAR overlay
+    int darSide = 0;               // 0 = both, 1 = left only, 2 = right only
+    int guidanceMode = 0;          // 0 = standard, 1 = reactive stick-only
+};
+
 struct MiscSettings {
     bool stickOverlay = false;   // BakkesMod-style left-stick trail overlay
     int stickTrail = 180;        // samples shown (sampled at 120 Hz)
@@ -138,6 +150,7 @@ struct Settings {
     GraphicsSettings gfx;
     SoundSettings sound;
     MiscSettings misc;
+    CarControlSettings carControl;
     // Defaults, not empty: a first run with no settings.json yet, or a file
     // with no bindings block in it, has to leave the player with working
     // controls - an empty map meant nothing was bound at all, menu included

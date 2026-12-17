@@ -70,6 +70,18 @@ static constexpr float kAirCarY = -2000.0f;
 static constexpr float kAirBallAhead = 2.0f * 118.0f;  // ~2 car lengths
 static constexpr float kAirGroundMargin = 3.0f;        // uu above the floor plane
 
+// --- built-in car control trainer ------------------------------------------
+// The player hangs above midfield; ghosts spawn far downfield (+Y, the
+// direction the fixed trainer camera looks) and fly straight at the camera.
+static constexpr float kCcAnchorZ = 1200.0f;
+static constexpr float kCcSpawnDistance = 5000.0f;     // uu ahead of the car
+// Score only once the ghost is almost nose-to-nose: an Octane is ~118 uu long,
+// so 160 uu between car origins is about 1.35 car lengths.
+static constexpr float kCcContactAhead = 160.0f;
+static constexpr float kCcTravelDistance = kCcSpawnDistance - kCcContactAhead;
+static constexpr float kCcResultPause = 1.15f;         // seconds per result flash
+static constexpr float kCcGuideGain = 0.35f;           // radians for full stick
+
 // RocketSim tells us *that* the wheels found contact (isOnGround) but never
 // what they touched, so ask geometry: for a reset off the ball, the ball has
 // to be sitting against the wheels' side of the physics box, within wheel
@@ -99,6 +111,20 @@ static bool ballAtWheels(const CarState& c, const BallState& b, const CarConfig&
     // ...and the ball has to be on the side the wheels point at, so a wall or
     // ceiling plant with the ball alongside - or on the roof - never counts.
     return v.z <= -0.3f * dist;
+}
+
+// Rotation that takes the player's current basis onto the ghost's target basis:
+// axis = (sum of current_k x target_k) normalized, angle from the trace. Both
+// frames are orthonormal, so this is the shortest rotation between them.
+static void ccErrorAxisAngle(const RotMat& cur, const V3& tf, const V3& tr,
+                             const V3& tu, V3& axis, float& angleRad) {
+    const V3 f = toV3(cur.forward), r = toV3(cur.right), u = toV3(cur.up);
+    const V3 v = (f.cross(tf) + r.cross(tr) + u.cross(tu)) * 0.5f;
+    const float sinA = v.len();
+    const float cosA = clampf((f.dot(tf) + r.dot(tr) + u.dot(tu) - 1.0f) * 0.5f,
+                              -1.0f, 1.0f);
+    angleRad = std::atan2(sinA, cosA);
+    axis = sinA > 1e-6f ? v / sinA : V3(0, 0, 1);
 }
 
 bool Sim::init(const std::string& meshDir, int carBody) {
@@ -148,6 +174,7 @@ bool Sim::init(const std::string& meshDir, int carBody) {
 void Sim::shutdown() {
     // Remove the aim panel before the arena (and its Bullet world) goes away.
     stopAimTrainer();
+    cc_.active = false;
     // Flat-arena collision bodies belong to this arena; drop the bookkeeping
     // instead of re-adding them to a world that is about to be destroyed.
     air_.active = false;
@@ -168,8 +195,18 @@ void Sim::stepOnce() {
     prevCar_ = curCar_;
     prevBall_ = curBall_;
 
+    // The car control trainer owns the car: no jump/flip (which would snap the
+    // orientation around) and no gravity drift after the step.
+    if (cc_.active) {
+        car_->controls.jump = false;
+        car_->controls.boost = false;
+        car_->controls.throttle = 0.0f;
+    }
+
     arena_->Step(1);
     ticksSimulated++;
+
+    if (cc_.active) holdCarControlCar();
 
     curCar_ = car_->GetState();
     curBall_ = arena_->ball->GetState();
@@ -238,6 +275,8 @@ void Sim::stepOnce() {
     // Air dribble challenge scoring: first touch starts, ground/grounded car
     // contact stops.
     if (air_.active) updateAirDribble(freshCarHit);
+    // Car control trainer: ghost travel, orientation scoring and guidance.
+    if (cc_.active) updateCarControl();
 
     if (freshCarHit) {
         lastHitTick_ = hi.tickCountWhenHit;
@@ -515,10 +554,11 @@ bool Sim::applyMap(maploader::MapData&& data, std::string* err) {
 }
 
 void Sim::unloadMap() {
-    // A custom map and the aim trainer's own panel cannot coexist; loading or
-    // unloading a map always ends the aim session first.
+    // A custom map and the built-in modes cannot coexist; loading or
+    // unloading a map always ends them first.
     if (aim_.active) stopAimTrainer();
     if (air_.active) stopAirDribble();
+    if (cc_.active) stopCarControlTrainer();
     releaseMapCollision(arena_, mapCol_);
     mapCol_ = nullptr;
     mapLoaded_ = false;
@@ -658,6 +698,7 @@ void Sim::startAimTrainer() {
 
     // The three built-in modes are mutually exclusive.
     if (air_.active) stopAirDribble();
+    if (cc_.active) stopCarControlTrainer();
 
     // The aim panel only exists on the default arena: a loaded map owns the
     // collision and the player's route.
@@ -895,6 +936,7 @@ void Sim::startAirDribble(const FreeplaySettings& fs) {
     // The three built-in modes are mutually exclusive, and the challenge needs
     // the default flat arena rather than a custom map's collision.
     if (aim_.active) stopAimTrainer();
+    if (cc_.active) stopCarControlTrainer();
     if (mapLoaded_) unloadMap();
 
     if (!air_.active) {
@@ -1047,4 +1089,310 @@ void Sim::leaveFlatArena() {
     for (btRigidBody* rb : flatRemovedRBs_)
         arena_->_bulletWorld.addRigidBody(rb);
     flatRemovedRBs_.clear();
+}
+
+// ------------------------------------------------- car control trainer
+
+void Sim::startCarControlTrainer(const CarControlSettings& cs) {
+    if (!arena_ || !car_ || !arena_->ball) return;
+
+    // The built-in modes are mutually exclusive and the trainer needs the
+    // default arena's empty sky rather than a custom map's collision.
+    if (aim_.active) stopAimTrainer();
+    if (air_.active) stopAirDribble();
+    if (mapLoaded_) unloadMap();
+
+    cc_ = CarControlState();
+    cc_.active = true;
+    cc_.anchor = V3(0, 0, kCcAnchorZ);
+    cc_.repeatFail = cs.repeatFail;
+    applyCarControlSettings(cs);
+    cc_.round = 1;
+    cc_.passed = 0;
+    cc_.attempts = 0;
+    cc_.scoreSum = 0;
+    cc_.bestScore = 0;
+    cc_.lastScore = 0;
+    cc_.lastAngle = 0;
+    cc_.lastResult = 0;
+    cc_.lastPass = false;
+    cc_.phase = 0;
+
+    placeCarControlCar();
+    spawnCarControlTarget();
+    beginCarControlAttempt(false);
+}
+
+void Sim::stopCarControlTrainer() {
+    if (!cc_.active) return;
+    cc_.active = false;
+    cc_.phase = 0;
+    if (car_) resetShot(0);
+}
+
+void Sim::restartCarControlTrainer(const CarControlSettings& cs) {
+    if (cc_.active) {
+        cc_.round = 1;
+        cc_.passed = 0;
+        cc_.attempts = 0;
+        cc_.scoreSum = 0;
+        cc_.bestScore = 0;
+        cc_.lastScore = 0;
+        cc_.lastAngle = 0;
+        cc_.lastResult = 0;
+        cc_.lastPass = false;
+        cc_.phase = 0;
+        applyCarControlSettings(cs);
+        placeCarControlCar();
+        spawnCarControlTarget();
+        beginCarControlAttempt(false);
+    } else {
+        startCarControlTrainer(cs);
+    }
+}
+
+void Sim::applyCarControlSettings(const CarControlSettings& cs) {
+    cc_.rounds = std::max(1, std::min(50, cs.rounds));
+    cc_.approachSpeed = clampf(cs.approachSpeed, 400.0f, 6000.0f);
+    cc_.minPassScore = clampf(cs.minPassScore, 0.0f, 100.0f);
+    cc_.repeatFail = cs.repeatFail;
+    cc_.darSide = std::max(0, std::min(2, cs.darSide));
+    cc_.guidanceMode = std::max(0, std::min(1, cs.guidanceMode));
+}
+
+void Sim::placeCarControlCar() {
+    if (!car_) return;
+    CarState s = car_->GetState();
+    s.pos = toVec(cc_.anchor);
+    // Face straight downfield (+Y): the fixed trainer camera sits behind this
+    // initial nose direction, so the ghosts fly at the screen.
+    s.rotMat = Angle(0.5f * (float)M_PI, 0, 0).ToRotMat();
+    s.vel = Vec(0, 0, 0);
+    s.angVel = Vec(0, 0, 0);
+    s.flipRelTorque = Vec(0, 0, 0);
+    s.isOnGround = false;
+    // No jump state: jump input is suppressed, and hasFlipped would lock pitch
+    // torque (RocketSim adds a pitch-lock window after a dodge).
+    s.hasJumped = false;
+    s.hasDoubleJumped = false;
+    s.hasFlipped = false;
+    s.isFlipping = false;
+    s.isJumping = false;
+    s.isAutoFlipping = false;
+    s.autoFlipTimer = 0;
+    s.jumpTime = 0;
+    s.flipTime = 0;
+    s.airTime = 0;
+    s.airTimeSinceJump = 0;
+    s.boost = 100;
+    s.isBoosting = false;
+    s.boostingTime = 0;
+    s.isDemoed = false;
+    s.isSupersonic = false;
+    s.supersonicTime = 0;
+    s.handbrakeVal = 0;
+    s.worldContact.hasContact = false;
+    car_->SetState(s);
+    car_->controls = CarControls();
+    prevCar_ = curCar_ = car_->GetState();
+
+    // The soccar ball has no role in this mode; park it at rest on the floor.
+    if (arena_ && arena_->ball) {
+        BallState bs;
+        bs.pos = Vec(0, 0, RLConst::BALL_REST_Z);
+        bs.rotMat = RotMat::GetIdentity();
+        bs.vel = Vec(0, 0, 0);
+        bs.angVel = Vec(0, 0, 0);
+        arena_->ball->SetState(bs);
+        prevBall_ = curBall_ = arena_->ball->GetState();
+    }
+    accum_ = 0;
+    lastSurfaceTick_ = ticksSimulated;
+    lastHitTick_ = ~0ULL;
+    ballHitAge_ = 999.0f;
+    flipResetHeld_ = false;
+    flipResetAge_ = 0.0f;
+}
+
+void Sim::holdCarControlCar() {
+    if (!car_) return;
+    CarState s = car_->GetState();
+    s.pos = toVec(cc_.anchor);
+    s.vel = Vec(0, 0, 0);
+    s.isOnGround = false;
+    s.hasJumped = false;
+    s.hasDoubleJumped = false;
+    s.hasFlipped = false;
+    s.isFlipping = false;
+    s.isJumping = false;
+    s.isAutoFlipping = false;
+    s.flipRelTorque = Vec(0, 0, 0);
+    s.boost = 100;
+    s.worldContact.hasContact = false;
+    car_->SetState(s);
+}
+
+void Sim::spawnCarControlTarget() {
+    // Random orientation over the full attitude range. Retry a few times so a
+    // new ghost is not almost the same as the previous one.
+    std::uniform_real_distribution<float> yaw(-(float)M_PI, (float)M_PI);
+    std::uniform_real_distribution<float> pitch(-0.5f * (float)M_PI,
+                                                0.5f * (float)M_PI);
+    std::uniform_real_distribution<float> roll(-(float)M_PI, (float)M_PI);
+
+    V3 nf, nr, nu;
+    for (int tries = 0; tries < 8; tries++) {
+        const RotMat rm = Angle(yaw(ccRng_), pitch(ccRng_), roll(ccRng_)).ToRotMat();
+        nf = toV3(rm.forward);
+        nr = toV3(rm.right);
+        nu = toV3(rm.up);
+        if (!cc_.guideValid) break;
+        // previous target is still in cc_.target*; reject near-duplicates
+        const float dot = clampf(nf.dot(cc_.targetF) + nr.dot(cc_.targetR) +
+                                     nu.dot(cc_.targetU),
+                                 -1.0f, 3.0f);
+        const float deg = std::acos(clampf((dot - 1.0f) * 0.5f, -1.0f, 1.0f)) *
+                          180.0f / (float)M_PI;
+        if (deg > 20.0f) break;
+    }
+    cc_.targetF = nf;
+    cc_.targetR = nr;
+    cc_.targetU = nu;
+    cc_.cloneF = nf;
+    cc_.cloneR = nr;
+    cc_.cloneU = nu;
+}
+
+void Sim::beginCarControlAttempt(bool newTarget) {
+    if (!cc_.active) return;
+    if (newTarget) spawnCarControlTarget();
+    cc_.phase = 0;
+    cc_.progress = 0;
+    cc_.resultDelay = 0;
+    cc_.cloneF = cc_.targetF;
+    cc_.cloneR = cc_.targetR;
+    cc_.cloneU = cc_.targetU;
+    cc_.clonePos = cc_.anchor + V3(0, kCcSpawnDistance, 0);
+    cc_.guideValid = false;
+    updateCarControlGuidance();
+}
+
+void Sim::updateCarControlGuidance() {
+    V3 axis;
+    float angle = 0;
+    ccErrorAxisAngle(curCar_.rotMat, cc_.targetF, cc_.targetR, cc_.targetU, axis,
+                     angle);
+    const float deg = angle * 180.0f / (float)M_PI;
+    cc_.liveAngle = deg;
+    cc_.liveScore = clampf(100.0f * (1.0f - deg / 180.0f), 0.0f, 100.0f);
+
+    // Error rotation in the car's local frame (x = forward, y = right,
+    // z = up). RocketSim's air-control torques: pitch about -right, yaw
+    // about up, roll about -forward.
+    const V3 f = toV3(curCar_.rotMat.forward);
+    const V3 r = toV3(curCar_.rotMat.right);
+    const V3 u = toV3(curCar_.rotMat.up);
+
+    float pitch = 0, yaw = 0, roll = 0;
+    if (cc_.guidanceMode == 1) {
+        // Reactive mode: no DAR suggestion. When the player is holding a DAR
+        // key, its roll axis (car forward) carries the roll error; the stick
+        // only has to steer that forward axis toward the target's forward
+        // axis while the car rolls underneath it. Without a held DAR, fall
+        // back to the full orientation error for the stick components.
+        if (cc_.darInput != 0) {
+            const V3 cross = f.cross(cc_.targetF);
+            const float s = cross.len();
+            const float c = clampf(f.dot(cc_.targetF), -1.0f, 1.0f);
+            const float fwdAngle = std::atan2(s, c);
+            const V3 fwdErr =
+                (s > 1e-6f ? cross / s : V3(0, 0, 1)) * fwdAngle;
+            pitch = clampf(-fwdErr.dot(r) / kCcGuideGain, -1.0f, 1.0f);
+            yaw = clampf(fwdErr.dot(u) / kCcGuideGain, -1.0f, 1.0f);
+        } else {
+            const V3 err = axis * angle;
+            pitch = clampf(-err.dot(r) / kCcGuideGain, -1.0f, 1.0f);
+            yaw = clampf(err.dot(u) / kCcGuideGain, -1.0f, 1.0f);
+        }
+        roll = 0.0f;
+    } else {
+        const V3 err = axis * angle;
+        const float ex = err.dot(f), ey = err.dot(r), ez = err.dot(u);
+        pitch = clampf(-ey / kCcGuideGain, -1.0f, 1.0f);
+        yaw = clampf(ez / kCcGuideGain, -1.0f, 1.0f);
+        roll = clampf(-ex / kCcGuideGain, -1.0f, 1.0f);
+        // Restrict the DAR hint to one side when the player only uses that key.
+        if (cc_.darSide == 1 && roll > 0.0f) roll = 0.0f;   // left only
+        if (cc_.darSide == 2 && roll < 0.0f) roll = 0.0f;   // right only
+    }
+
+    // Stick overlay convention: +x right, +y down. buildControls maps stick
+    // down to positive pitch, so the pitch command is already down-positive.
+    float sx = yaw, sy = pitch;
+    const float len = std::sqrt(sx * sx + sy * sy);
+    if (len > 1.0f) {
+        sx /= len;
+        sy /= len;
+    }
+    cc_.guideStickX = sx;
+    cc_.guideStickY = sy;
+    cc_.guideRoll = roll;
+    cc_.guideMagnitude = clampf(len, 0.0f, 1.0f);
+    cc_.guideValid = true;
+}
+
+void Sim::updateCarControl() {
+    if (!cc_.active) return;
+
+    updateCarControlGuidance();
+
+    if (cc_.phase == 0) {
+        cc_.progress += tickDt * cc_.approachSpeed / kCcTravelDistance;
+        if (cc_.progress >= 1.0f) {
+            cc_.progress = 1.0f;
+            resolveCarControlAttempt();
+        }
+    } else if (cc_.phase == 1) {
+        cc_.resultDelay -= tickDt;
+        if (cc_.resultDelay <= 0.0f) {
+            if (cc_.round > cc_.rounds) {
+                cc_.phase = 2;   // session complete
+            } else {
+                const bool retry = !cc_.lastPass && cc_.repeatFail;
+                beginCarControlAttempt(!retry);
+            }
+        }
+    }
+
+    const V3 start = cc_.anchor + V3(0, kCcSpawnDistance, 0);
+    const V3 end = cc_.anchor + V3(0, kCcContactAhead, 0);
+    const float p = clampf(cc_.progress, 0.0f, 1.0f);
+    cc_.clonePos = start + (end - start) * p;
+}
+
+void Sim::resolveCarControlAttempt() {
+    if (!cc_.active || cc_.phase != 0) return;
+
+    V3 axis;
+    float angle = 0;
+    ccErrorAxisAngle(curCar_.rotMat, cc_.targetF, cc_.targetR, cc_.targetU, axis,
+                     angle);
+    const float deg = angle * 180.0f / (float)M_PI;
+    const float score = clampf(100.0f * (1.0f - deg / 180.0f), 0.0f, 100.0f);
+
+    cc_.attempts++;
+    cc_.lastAngle = deg;
+    cc_.lastScore = score;
+    cc_.lastPass = score >= cc_.minPassScore;
+    cc_.lastResult = cc_.lastPass ? 1 : -1;
+    cc_.resultDelay = kCcResultPause;
+    cc_.scoreSum += score;
+    if (score > cc_.bestScore) cc_.bestScore = score;
+    if (cc_.lastPass) {
+        cc_.passed++;
+        cc_.round++;
+    } else if (!cc_.repeatFail) {
+        cc_.round++;
+    }
+    cc_.phase = 1;
 }

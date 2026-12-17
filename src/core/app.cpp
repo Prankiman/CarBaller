@@ -97,6 +97,7 @@ struct App {
     MapTabState mapTab;
     AimTabState aimTab;
     AirTabState airTab;
+    CarControlTabState carControlTab;
     uint64_t rendererMapGen = 0;        // Sim::mapGen() the renderer last uploaded
     std::unique_ptr<MapJob> mapJob;     // parse in flight (worker thread)
     std::vector<Toast> toasts;          // top-right status/error messages
@@ -276,6 +277,8 @@ int runApp(int argc, char** argv) {
         a.mapTab.loadRequest = startMap;  // picked up on the first frame
     const bool startAim = std::getenv("CARBALLER_START_AIM") != nullptr;
     const bool startAir = std::getenv("CARBALLER_START_AIR") != nullptr;
+    const bool startCarControl =
+        std::getenv("CARBALLER_START_CARCONTROL") != nullptr;
 
     if (a.settings.gfx.msaa > 0) {
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
@@ -436,6 +439,7 @@ int runApp(int argc, char** argv) {
     a.sim.onAimAttemptStart = [&a]() { a.camResetPending = true; };
     if (startAim) a.sim.startAimTrainer();
     if (startAir) a.sim.startAirDribble(a.settings.freeplay);
+    if (startCarControl) a.sim.startCarControlTrainer(a.settings.carControl);
 
     applyGraphics(a);
 
@@ -511,13 +515,14 @@ int runApp(int argc, char** argv) {
             const bool onMap = a.sim.hasMap();
             const bool onAim = a.sim.aimActive();
             const bool onAir = a.sim.airDribbleActive();
+            const bool onCC = a.sim.carControlActive();
             if (a.input.pressed(Action::LaunchBall)) {
                 if (onAir) {
                     a.sim.restartAirDribble(a.settings.freeplay);
                     a.camResetPending = true;
-                } else if (onAim) {
+                } else if (onAim || onCC) {
                     // Launch Ball / Take Possession are checkpoint keys on a
-                    // map; the aim trainer owns its own ball placement.
+                    // map; the built-in modes own their own placement.
                 } else if (onMap) {
                     a.sim.cycleSession(-1);
                     a.camResetPending = true;
@@ -525,10 +530,10 @@ int runApp(int argc, char** argv) {
                     a.sim.launchBall(a.settings.freeplay);
                 }
             }
-            if (a.input.pressed(Action::Dribble) && !onAim && !onAir)
+            if (a.input.pressed(Action::Dribble) && !onAim && !onAir && !onCC)
                 a.sim.startDribble();
             if (a.input.pressed(Action::TakePossession)) {
-                if (onAim || onAir) {
+                if (onAim || onAir || onCC) {
                     // disabled while a built-in mode is active
                 } else if (onMap) {
                     a.sim.cycleSession(1);
@@ -542,6 +547,8 @@ int runApp(int argc, char** argv) {
                     a.sim.restartAirDribble(a.settings.freeplay);
                 } else if (onAim) {
                     a.sim.resetAimAttempt(false);   // retake the same target
+                } else if (onCC) {
+                    a.sim.restartCarControlTrainer(a.settings.carControl);
                 } else {
                     a.sim.resetShot(a.settings.freeplay.resetShotPreset);
                 }
@@ -668,6 +675,27 @@ int runApp(int argc, char** argv) {
             a.camResetPending = true;
         }
 
+        // ---- built-in car control trainer requests
+        if (a.carControlTab.startRequest) {
+            a.carControlTab.startRequest = false;
+            a.sim.startCarControlTrainer(a.settings.carControl);
+            a.camResetPending = true;
+            pushToast(a, "Car Control: match the incoming ghost's orientation", 3.0);
+        }
+        if (a.carControlTab.stopRequest) {
+            a.carControlTab.stopRequest = false;
+            a.sim.stopCarControlTrainer();
+            a.camResetPending = true;
+            pushToast(a, "Car Control stopped", 2.5);
+        }
+        if (a.carControlTab.restartRequest) {
+            a.carControlTab.restartRequest = false;
+            a.sim.restartCarControlTrainer(a.settings.carControl);
+            a.camResetPending = true;
+        }
+        if (a.sim.carControlActive())
+            a.sim.applyCarControlSettings(a.settings.carControl);
+
         // what the Aim Trainer tab shows
         {
             const AimTrainerState& as = a.sim.aimState();
@@ -686,6 +714,26 @@ int runApp(int argc, char** argv) {
             a.airTab.time = as.time;
             a.airTab.best = as.best;
             a.airTab.stopReason = as.stopReason;
+        }
+
+        // what the Car Control tab shows
+        {
+            const CarControlState& cs = a.sim.carControlState();
+            a.carControlTab.active = cs.active;
+            a.carControlTab.phase = cs.phase;
+            a.carControlTab.round = std::min(cs.round, cs.rounds);
+            a.carControlTab.rounds = cs.rounds;
+            a.carControlTab.passed = cs.passed;
+            a.carControlTab.attempts = cs.attempts;
+            a.carControlTab.lastScore = cs.lastScore;
+            a.carControlTab.lastAngle = cs.lastAngle;
+            a.carControlTab.liveScore = cs.liveScore;
+            a.carControlTab.liveAngle = cs.liveAngle;
+            a.carControlTab.lastResult = cs.lastResult;
+            a.carControlTab.average =
+                cs.attempts > 0 ? cs.scoreSum / float(cs.attempts) : 0.0f;
+            a.carControlTab.bestScore = cs.bestScore;
+            a.carControlTab.lastPass = cs.lastPass;
         }
 
         // what the Map tab shows
@@ -727,8 +775,15 @@ int runApp(int argc, char** argv) {
         float steerVisual = 0;
         if (a.menuOpen) {
             a.sim.car()->controls = RocketSim::CarControls();
+            a.sim.setCarControlDarInput(0);
         } else {
             a.input.buildControls(a.sim.car()->controls);
+            // What the player is actually holding on the DAR keys (not free
+            // air roll): reactive car-control guidance follows this.
+            const float arL = a.input.value(Action::AirRollLeft);
+            const float arR = a.input.value(Action::AirRollRight);
+            a.sim.setCarControlDarInput(
+                arR > arL + 0.01f ? 1 : (arL > arR + 0.01f ? -1 : 0));
             // mirror buildControls' steer for front-wheel visuals
             steerVisual = a.input.steerCommand();
         }
@@ -850,6 +905,17 @@ int runApp(int argc, char** argv) {
         a.input.swivel(swX, swY);
         a.cam.update(dt, a.settings.cam, snap, swX, swY);
 
+        // Car-control trainer: a fixed chase view downfield. The player's car
+        // itself rotates freely, so a car-cam would spin the whole world while
+        // they try to match the ghost.
+        if (a.sim.carControlActive()) {
+            const CarControlState& cs = a.sim.carControlState();
+            a.cam.eye = cs.anchor + V3(0, -500, 160);
+            a.cam.target = cs.anchor + V3(0, 2600, -40);
+            a.cam.up = V3(0, 0, 1);
+            a.cam.setViewFov(a.settings.cam.fov);
+        }
+
         // particles
         a.particles.update(gdt);
         if (!a.menuOpen && snap.boosting) {
@@ -883,6 +949,7 @@ int runApp(int argc, char** argv) {
         rp.wallOpacity = a.settings.gfx.wallOpacity;
         rp.flatArena = a.sim.airDribbleActive();
         rp.aim = &a.sim.aimState();
+        rp.carControl = a.sim.carControlActive() ? &a.sim.carControlState() : nullptr;
         a.renderer.render(a.cam, rp, a.particles);
 
         // ---------------- self-test telemetry
@@ -1006,7 +1073,7 @@ int runApp(int argc, char** argv) {
 
             bool pOpen = true;
             if (a.settingsUI.draw(a.settings, a.input, &pOpen, a.mapTab, a.aimTab,
-                                  a.airTab)) {
+                                  a.airTab, a.carControlTab)) {
                 a.needSave = true;
                 a.sim.applyControlSettings(a.settings.ctrl);
                 applyGraphics(a);

@@ -1,6 +1,7 @@
 #include "hud.h"
 
 #include <imgui.h>
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -150,6 +151,181 @@ void airDribbleHud(ImDrawList* dl, ImFont* font, const AirDribbleState& a, int w
     }
 }
 
+// Built-in car control trainer: round/score board at the top centre, and a
+// centred end-of-session summary until the session is restarted.
+void carControlHud(ImDrawList* dl, ImFont* font, const CarControlState& cc,
+                   int w, int h) {
+    if (!cc.active) return;
+
+    const float cx = float(w) * 0.5f;
+    const ImU32 green = col4(80, 255, 105, 240);
+    const ImU32 red = col4(255, 85, 75, 240);
+    const ImU32 dim = col4(205, 215, 230, 190);
+
+    if (cc.phase == 2) {
+        const float pw = 480.0f, ph = 260.0f;
+        const float x0 = cx - pw * 0.5f;
+        const float y0 = float(h) * 0.5f - ph * 0.5f;
+        dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + pw, y0 + ph),
+                          col4(8, 12, 16, 230), 14.0f);
+        dl->AddRect(ImVec2(x0, y0), ImVec2(x0 + pw, y0 + ph),
+                    col4(80, 255, 105, 140), 14.0f, 0, 2.0f);
+
+        auto centered = [&](const char* text, float size, float y, ImU32 c) {
+            const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+            dl->AddText(font, size, ImVec2(cx - ts.x * 0.5f, y), c, text);
+        };
+        centered("SESSION COMPLETE", 15.0f, y0 + 22.0f, green);
+        centered("AVERAGE ACCURACY", 13.0f, y0 + 58.0f, dim);
+
+        char avg[48];
+        const float average =
+            cc.attempts > 0 ? cc.scoreSum / float(cc.attempts) : 0.0f;
+        std::snprintf(avg, sizeof avg, "%.1f%%", average);
+        centered(avg, 52.0f, y0 + 78.0f, col4(255, 255, 255, 245));
+
+        dl->AddLine(ImVec2(x0 + 48.0f, y0 + 152.0f),
+                    ImVec2(x0 + pw - 48.0f, y0 + 152.0f),
+                    col4(100, 120, 140, 100), 1.0f);
+
+        char line[144];
+        std::snprintf(line, sizeof line,
+                      "ROUNDS %d     PASSED %d     ATTEMPTS %d",
+                      cc.rounds, cc.passed, cc.attempts);
+        centered(line, 13.0f, y0 + 170.0f, dim);
+        std::snprintf(line, sizeof line, "BEST %.1f%%", cc.bestScore);
+        centered(line, 13.0f, y0 + 192.0f, dim);
+        centered("Reset Shot or Restart Session to run it again", 13.0f,
+                 y0 + 224.0f, green);
+        return;
+    }
+
+    const float halfW = 190.0f;
+
+    dl->AddRectFilled(ImVec2(cx - halfW, 12.0f), ImVec2(cx + halfW, 122.0f),
+                      col4(8, 12, 16, 185), 10.0f);
+    dl->AddRect(ImVec2(cx - halfW, 12.0f), ImVec2(cx + halfW, 122.0f),
+                col4(80, 255, 105, 70), 10.0f, 0, 1.5f);
+
+    auto centered = [&](const char* text, float size, float y, ImU32 c) {
+        const ImVec2 ts = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+        dl->AddText(font, size, ImVec2(cx - ts.x * 0.5f, y), c, text);
+    };
+    centered("CAR CONTROL", 13.0f, 20.0f, green);
+
+    char big[48];
+    if (cc.phase == 0)
+        std::snprintf(big, sizeof big, "MATCH %.0f%%", cc.liveScore);
+    else
+        std::snprintf(big, sizeof big, "%.0f%%", cc.lastScore);
+    centered(big, 34.0f, 36.0f,
+             cc.phase == 1 ? (cc.lastPass ? green : red)
+                           : col4(255, 255, 255, 245));
+
+    char sub[128];
+    std::snprintf(sub, sizeof sub, "ROUND %d / %d     PASSED %d     BEST %.0f%%",
+                  std::min(cc.round, cc.rounds), cc.rounds, cc.passed,
+                  cc.bestScore);
+    centered(sub, 13.0f, 78.0f, dim);
+
+    char line[96];
+    if (cc.phase == 1) {
+        std::snprintf(line, sizeof line, "%s  %.1f deg off  (%s at %.0f%%)",
+                      cc.lastPass ? "PASS!" : "FAIL",
+                      cc.lastAngle,
+                      cc.repeatFail && !cc.lastPass ? "retrying" : "next",
+                      cc.minPassScore);
+        centered(line, 13.0f, 98.0f, cc.lastPass ? green : red);
+    } else {
+        std::snprintf(line, sizeof line, "PASS AT >= %.0f%%     %.1f deg off now",
+                      cc.minPassScore, cc.liveAngle);
+        centered(line, 13.0f, 98.0f, dim);
+    }
+}
+
+// Recommended-controls overlay: a stick pad (direction + strength) and the
+// directional-air-roll direction/strength, both derived from the live
+// orientation error.
+void carControlGuidance(ImDrawList* dl, ImFont* font,
+                        const CarControlState& cc, const Settings& settings,
+                        int w, int h) {
+    if (!cc.active || !settings.carControl.showGuidance || cc.phase == 2)
+        return;
+    if (!cc.guideValid) return;
+
+    // Right side of the screen: the boost gauge is hidden during the trainer,
+    // and this keeps clear of the optional bottom-left stick overlay.
+    const float S = 178.0f;
+    const float x = float(w) - 22.0f - S;
+    const float y = float(h) * 0.5f - S * 0.5f;
+    const ImVec2 p(x, y);
+    dl->AddRectFilled(p, ImVec2(x + S, y + S), col4(8, 12, 16, 175), 10.0f);
+    dl->AddRect(p, ImVec2(x + S, y + S), col4(120, 170, 235, 120), 10.0f, 0, 1.5f);
+
+    const ImVec2 c(x + S * 0.5f, y + S * 0.5f - 10.0f);
+    const float R = 56.0f;
+    dl->AddCircleFilled(c, R, col4(16, 20, 28, 140), 48);
+    dl->AddCircle(c, R, col4(120, 140, 170, 180), 48, 1.5f);
+    dl->AddLine(ImVec2(c.x - R, c.y), ImVec2(c.x + R, c.y),
+                col4(80, 95, 115, 160), 1.0f);
+    dl->AddLine(ImVec2(c.x, c.y - R), ImVec2(c.x, c.y + R),
+                col4(80, 95, 115, 160), 1.0f);
+
+    // Recommended left stick. guideStickY is down-positive, and screen y also
+    // grows downward, so the values map straight through.
+    const ImVec2 tip(c.x + cc.guideStickX * R, c.y + cc.guideStickY * R);
+    dl->AddCircleFilled(tip, 7.0f, col4(110, 225, 255, 245), 20);
+    dl->AddLine(c, tip, col4(110, 225, 255, 170), 3.0f);
+    dl->AddCircleFilled(c, 2.5f, col4(220, 230, 245, 220), 10);
+
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "STICK %3.0f%%", cc.guideMagnitude * 100.0f);
+    const ImVec2 ts = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, buf);
+    dl->AddText(font, 12.0f, ImVec2(c.x - ts.x * 0.5f, y + S - 52.0f),
+                col4(190, 220, 245, 230), buf);
+
+    if (cc.guidanceMode == 1) {
+        // Reactive: no DAR suggestion, only the stick hint above.
+        char mode[64];
+        if (cc.darInput < 0)
+            std::snprintf(mode, sizeof mode, "REACTIVE - DAR LEFT");
+        else if (cc.darInput > 0)
+            std::snprintf(mode, sizeof mode, "REACTIVE - DAR RIGHT");
+        else
+            std::snprintf(mode, sizeof mode, "REACTIVE - NO DAR");
+        const ImVec2 ms = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, mode);
+        dl->AddText(font, 12.0f, ImVec2(c.x - ms.x * 0.5f, y + S - 22.0f),
+                    col4(150, 225, 255, 230), mode);
+        return;
+    }
+
+    // DAR direction + strength: a bipolar bar under the pad.
+    const float bx0 = x + 16.0f, bx1 = x + S - 16.0f;
+    const float by = y + S - 28.0f;
+    const float bm = (bx0 + bx1) * 0.5f;
+    dl->AddLine(ImVec2(bx0, by), ImVec2(bx1, by), col4(80, 90, 105, 180), 7.0f);
+    const float roll = clampf(cc.guideRoll, -1.0f, 1.0f);
+    if (std::fabs(roll) > 0.01f) {
+        const float e = bm + (bx1 - bm) * roll;
+        dl->AddLine(ImVec2(bm, by), ImVec2(e, by),
+                    roll < 0.0f ? col4(255, 180, 70, 235) : col4(120, 220, 255, 235),
+                    7.0f);
+    }
+    dl->AddLine(ImVec2(bm, by - 6.0f), ImVec2(bm, by + 6.0f),
+                col4(210, 220, 235, 200), 1.5f);
+
+    char dar[64];
+    if (std::fabs(roll) < 0.05f)
+        std::snprintf(dar, sizeof dar, "DAR  --   0%%");
+    else
+        std::snprintf(dar, sizeof dar, "DAR  %s  %3.0f%%",
+                      roll < 0.0f ? "LEFT " : "RIGHT", std::fabs(roll) * 100.0f);
+    const ImVec2 ds = font->CalcTextSizeA(12.0f, FLT_MAX, 0.0f, dar);
+    dl->AddText(font, 12.0f, ImVec2(c.x - ds.x * 0.5f, y + S - 18.0f),
+                roll < 0.0f ? col4(255, 190, 90, 235) : col4(150, 225, 255, 235),
+                dar);
+}
+
 }  // namespace
 
 void HUD::draw(const SimSnapshot& snap, const RLCamera& cam, const Renderer& renderer,
@@ -168,8 +344,14 @@ void HUD::draw(const SimSnapshot& snap, const RLCamera& cam, const Renderer& ren
     // ---------------- air dribble challenge timer
     airDribbleHud(dl, font, sim.airDribbleState(), w);
 
+    // ---------------- car control trainer board + guidance
+    carControlHud(dl, font, sim.carControlState(), w, h);
+    carControlGuidance(dl, font, sim.carControlState(), settings, w, h);
+
+    const bool ccOn = sim.carControlActive();
+
     // ---------------- boost gauge (bottom right)
-    {
+    if (!ccOn) {
         ImVec2 c(float(w) - 108.0f, float(h) - 96.0f);
         const float R = 58.0f;
         const float A0 = 0.75f * (float)M_PI;          // bottom-left of gap
@@ -188,7 +370,8 @@ void HUD::draw(const SimSnapshot& snap, const RLCamera& cam, const Renderer& ren
     }
 
     // ---------------- ball cam indicator (bottom left)
-    if (settings.cam.ballCamIndicator && cam.mode() == CamMode::Ball && !menuOpen) {
+    if (!ccOn && settings.cam.ballCamIndicator && cam.mode() == CamMode::Ball &&
+        !menuOpen) {
         ImVec2 pos(24.0f, float(h) - 66.0f);
         float alpha = cam.transitioning() ? 0.65f : 1.0f;
         dl->AddRectFilled(ImVec2(pos.x - 4, pos.y - 4), ImVec2(pos.x + 138, pos.y + 34),
@@ -204,7 +387,7 @@ void HUD::draw(const SimSnapshot& snap, const RLCamera& cam, const Renderer& ren
     // ---------------- ball target area (Settings > Tools): a hot-pink
     // latitude ring on the ball. The near half is solid; the far half is
     // dimmed rather than depth-clipped so the whole circle stays readable.
-    if (settings.misc.ballTargetArea) {
+    if (settings.misc.ballTargetArea && !ccOn) {
         constexpr float kBallR = GameAssets::kBallRadius;
         const V3 c = snap.ballPos;
         const float t = std::fmax(-1.0f, std::fmin(1.0f, settings.misc.ballTargetY));
@@ -253,7 +436,7 @@ void HUD::draw(const SimSnapshot& snap, const RLCamera& cam, const Renderer& ren
 
     // ---------------- hit marker (same ring tool): a cross where the car
     // touched the ball, green below the ring's Y level and red at/above it.
-    if (settings.misc.ballTargetArea && settings.misc.hitMarker) {
+    if (settings.misc.ballTargetArea && settings.misc.hitMarker && !ccOn) {
         constexpr float kHitLife = 0.45f;
         float sx, sy;
         if (snap.ballHitAge < kHitLife &&
@@ -274,7 +457,7 @@ void HUD::draw(const SimSnapshot& snap, const RLCamera& cam, const Renderer& ren
     }
 
     // ---------------- car -> ball arrow (car cam only)
-    if (settings.cam.ballArrow && cam.mode() == CamMode::Car) {
+    if (!ccOn && settings.cam.ballArrow && cam.mode() == CamMode::Car) {
         float cx, cy, bx, by;
         if (renderer.project(snap.carPos, cx, cy) && renderer.project(snap.ballPos, bx, by)) {
             const float margin = 46.0f;

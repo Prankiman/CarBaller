@@ -37,11 +37,12 @@ uniform int uMode;      // 0 = arena (world grid), 1 = textured, 2 = plain
 uniform float uAlpha;   // global alpha (see-through walls)
 uniform sampler2D uTex;
 uniform vec3 uLightDir; // direction the light travels
+uniform vec3 uTint;     // per-draw colour tint (car-control ghosts)
 out vec4 frag;
 void main() {
     vec3 N = normalize(vNrm);
     if (!gl_FrontFacing) N = -N;
-    vec3 albedo = vCol.rgb;
+    vec3 albedo = vCol.rgb * uTint;
     if (uMode == 1) albedo *= texture(uTex, vUV).rgb;
     if (uMode == 0) {
         vec2 g = abs(N.z) > 0.7 ? vWorld.xy : (abs(N.x) > 0.7 ? vWorld.zy : vWorld.xz);
@@ -382,12 +383,38 @@ bool Renderer::aabbVisible(const V3& mn, const V3& mx) const {
     return true;
 }
 
-void Renderer::drawLit(const GpuMesh& mesh, const M4& model, int mode, float alpha) {
+void Renderer::drawLit(const GpuMesh& mesh, const M4& model, int mode, float alpha,
+                       const V3& tint) {
     if (!mesh.valid()) return;
     lit_.setMat4("uModel", model.m);
     lit_.setInt("uMode", mode);
     lit_.setFloat("uAlpha", alpha);   // GL defaults to 0 - must set every draw
+    lit_.setVec3("uTint", tint.x, tint.y, tint.z);
     mesh.draw();
+}
+
+// Body + wheels for one car frame. The player's car keeps the shared wheel
+// spin; ghosts pass spinWheels=false so they do not disturb it and their
+// wheels simply sit in their arches.
+void Renderer::drawCar(const M4& model, const V3& tint, bool spinWheels,
+                       float steer, float dt, float signedSpeed, bool onGround) {
+    drawLit(assets_.carBody, model, 2, 1.0f, tint);
+
+    float avgR = 0;
+    for (const WheelMount& w : assets_.wheelMounts) avgR += w.r;
+    avgR /= 4.0f;
+    if (spinWheels) {
+        if (onGround) wheelSpin_ += (signedSpeed * dt) / avgR;
+        else wheelSpin_ *= std::exp(-1.2f * dt);
+    }
+
+    for (const WheelMount& w : assets_.wheelMounts) {
+        M4 local = M4::translate(w.pos);
+        if (w.front) local = local * M4::rotateAxis(V3(0, 0, 1), steer);
+        local = local * M4::rotateAxis(V3(0, 1, 0), spinWheels ? wheelSpin_ / (w.r / avgR) : 0.0f);
+        drawLit(w.front ? assets_.wheelFront : assets_.wheelBack, model * local, 2,
+                1.0f, tint);
+    }
 }
 
 void Renderer::drawUnlit(const GpuMesh& mesh, const M4& model, float alphaMul,
@@ -424,10 +451,13 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     if (!mapInst_.empty() && mapFar_ > far) far = mapFar_;
     proj_ = M4::perspectiveH(p.fovX, aspect, 10.0f, far);
 
+    const bool trainerOn = p.carControl && p.carControl->active;
+
     lit_.use();
     lit_.setMat4("uView", view_.m);
     lit_.setMat4("uProj", proj_.m);
     lit_.setVec3("uLightDir", LIGHT_DIR.x, LIGHT_DIR.y, LIGHT_DIR.z);
+    lit_.setVec3("uTint", 1.0f, 1.0f, 1.0f);
     lit_.setInt("uTex", 0);
 
     // ---------- walls/ceiling are always see-through (like Rocket League);
@@ -459,34 +489,30 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
         if (!seeThrough && !flat) drawLit(assets_.arenaShell, M4::identity(), 0);
     }
 
-    // ball
-    {
+    // ball (the car-control trainer has no use for it)
+    if (!trainerOn) {
         M4 model = M4::fromFrame(s.ballF, s.ballR, s.ballU, s.ballPos);
         assets_.ballTex.bind(0);
         drawLit(assets_.ball, model, 1);
     }
 
-    // car body
+    // incoming car-control ghost: tinted blue while flying in, green/red for
+    // the brief pass/fail flash.
+    if (trainerOn && p.carControl->phase != 2) {
+        V3 tint(0.55f, 0.78f, 1.0f);
+        if (p.carControl->phase == 1)
+            tint = p.carControl->lastPass ? V3(0.45f, 1.0f, 0.55f)
+                                          : V3(1.0f, 0.45f, 0.42f);
+        const CarControlState& cc = *p.carControl;
+        M4 model = M4::fromFrame(cc.cloneF, cc.cloneR, cc.cloneU, cc.clonePos);
+        drawCar(model, tint, false, 0.0f, p.dt, 0.0f, false);
+    }
+
+    // player car
     {
         M4 model = M4::fromFrame(s.carF, s.carR, s.carU, s.carPos);
-        drawLit(assets_.carBody, model, 2);
-
-        // wheels: front pair steers, all spin with ground speed
-        float signedSpeed = s.carVel.dot(s.carF);
-        float avgR = 0;
-        for (const WheelMount& w : assets_.wheelMounts) avgR += w.r;
-        avgR /= 4.0f;
-        if (s.onGround) wheelSpin_ += (signedSpeed * p.dt) / avgR;
-        else wheelSpin_ *= std::exp(-1.2f * p.dt);
-        float steerAng = p.steerInput * 0.5f;
-
-        for (const WheelMount& w : assets_.wheelMounts) {
-            M4 local = M4::translate(w.pos);
-            if (w.front) local = local * M4::rotateAxis(V3(0, 0, 1), steerAng);
-            local = local * M4::rotateAxis(V3(0, 1, 0), wheelSpin_ / (w.r / avgR));
-            M4 model2 = model * local;
-            drawLit(w.front ? assets_.wheelFront : assets_.wheelBack, model2, 2);
-        }
+        drawCar(model, V3(1, 1, 1), true, p.steerInput * 0.5f, p.dt,
+                s.carVel.dot(s.carF), s.onGround);
     }
 
     // ---------- transparent
@@ -516,7 +542,8 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
             drawUnlit(assets_.shadowDisc, m, carA, false);
         }
         const float ballGround = mapOn ? s.ballPos.z - GameAssets::kBallRadius : 0.0f;
-        float ballA = clampf(1.0f - (s.ballPos.z - ballGround) / 700.0f, 0, 1);
+        float ballA = trainerOn ? 0.0f
+                                : clampf(1.0f - (s.ballPos.z - ballGround) / 700.0f, 0, 1);
         if (ballA > 0.01f) {
             M4 m = M4::translate(V3(s.ballPos.x, s.ballPos.y,
                                     mapOn ? ballGround + 0.5f : 3.5f)) *
@@ -541,7 +568,7 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
         drawUnlit(aimTarget_, target, 1.0f, false);
     }
 
-    if (p.showBallRing) {
+    if (p.showBallRing && !trainerOn) {
         // The soccar marker sits on the world floor (z=4); on a custom map
         // the ground is wherever the ball rests, so hang it off the ball.
         const float ringZ = mapOn ? s.ballPos.z - 91.25f + 2.0f : 4.0f;
@@ -599,7 +626,7 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
             M4 model = M4::fromFrame(s.carF, s.carR, s.carU, s.carPos);
             drawUnlit(hitboxCar_, model, 1.0f, false);
         }
-        if (hitboxBall_.valid())
+        if (hitboxBall_.valid() && !trainerOn)
             drawUnlit(hitboxBall_, M4::translate(s.ballPos), 1.0f, false);
         glDisable(GL_POLYGON_OFFSET_FILL);
     }
