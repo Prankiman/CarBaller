@@ -37,10 +37,9 @@ public:
     // no binding has claimed its X axis.
     float steerCommand() const;
 
-    // Camera swivel in [-1,1]: x = right, y = +1 = look up. Source flags let
-    // the camera delay snap-back for mouse motion without changing pad/key snap.
+    // Camera swivel in [-1,1]: x = right, y = +1 = look up.
     // (non-const: consumes accumulated mouse deltas)
-    void swivel(float& x, float& y, bool& mouseInput, bool& otherInput);
+    void swivel(float& x, float& y);
 
     // Processed left stick (deadzone + sensitivity), for building CarControls
     void leftStick(float& x, float& y) const;

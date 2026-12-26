@@ -324,19 +324,11 @@ void RLCamera::reset(const SimSnapshot& s, const CameraSettings& cs) {
     sharedYaw_ = sharedPitch_ = 0.0f;
     shakeAmp_ = 0.0f;
     shakeTime_ = 0.0f;
-    mouseSnapDelay_ = 0.0f;
 }
 
 void RLCamera::update(float dt, const CameraSettings& cs, const SimSnapshot& s,
-                      float swivelX, float swivelY, bool mouseSwivel, bool otherSwivel) {
+                      float swivelX, float swivelY) {
     dt = clampf(dt, 0.0f, 0.05f);
-    if (otherSwivel) {
-        mouseSnapDelay_ = 0.0f;
-    } else if (mouseSwivel) {
-        mouseSnapDelay_ = 0.18f;
-    } else {
-        mouseSnapDelay_ = std::max(0.0f, mouseSnapDelay_ - dt);
-    }
     const bool wantBall = desired_ == CamMode::Ball;
 
     if (!core_) {
@@ -394,11 +386,11 @@ void RLCamera::update(float dt, const CameraSettings& cs, const SimSnapshot& s,
     float targetYaw = sharedYaw_;
     float targetPitch = sharedPitch_;
     if (yawHeld) targetYaw = -clampf(swivelX, -1.0f, 1.0f) * deg2rad(130.0f);
-    else if (cs.snap && mouseSnapDelay_ <= 0.0f) targetYaw = 0.0f;
+    else if (cs.snap) targetYaw = 0.0f;
     if (pitchHeld)
         targetPitch = clampf(swivelY, -1.0f, 1.0f) * deg2rad(60.0f) *
                       (cs.invertSwivel ? 1.0f : -1.0f);
-    else if (cs.snap && mouseSnapDelay_ <= 0.0f)
+    else if (cs.snap)
         targetPitch = 0.0f;
     const float yawStep =
         clampf(dt * swSpeed * (std::fabs(targetYaw) < std::fabs(sharedYaw_) ? 3.0f : 1.0f),

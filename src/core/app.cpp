@@ -907,9 +907,8 @@ int runApp(int argc, char** argv) {
 
         // camera
         float swX = 0, swY = 0;
-        bool mouseSwivel = false, otherSwivel = false;
-        a.input.swivel(swX, swY, mouseSwivel, otherSwivel);
-        a.cam.update(dt, a.settings.cam, snap, swX, swY, mouseSwivel, otherSwivel);
+        a.input.swivel(swX, swY);
+        a.cam.update(dt, a.settings.cam, snap, swX, swY);
 
         // Car-control trainer: a fixed chase view downfield. The player's car
         // itself rotates freely, so a car-cam would spin the whole world while
