@@ -15,24 +15,6 @@ float controllerAxisValue(SDL_GameController* gc, int axis) {
         return clampf(value, 0.0f, 1.0f);
     return value;
 }
-
-float controllerButtonValue(SDL_GameController* gc, int button) {
-    const bool pressed =
-        SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)button) != 0;
-    const SDL_GameControllerButtonBind buttonBind =
-        SDL_GameControllerGetBindForButton(gc, (SDL_GameControllerButton)button);
-    if (buttonBind.bindType == SDL_CONTROLLER_BINDTYPE_AXIS) {
-        for (const int trigger : {SDL_CONTROLLER_AXIS_TRIGGERLEFT,
-                                  SDL_CONTROLLER_AXIS_TRIGGERRIGHT}) {
-            const SDL_GameControllerButtonBind triggerBind =
-                SDL_GameControllerGetBindForAxis(gc, (SDL_GameControllerAxis)trigger);
-            if (triggerBind.bindType == SDL_CONTROLLER_BINDTYPE_AXIS &&
-                triggerBind.value.axis == buttonBind.value.axis)
-                return controllerAxisValue(gc, trigger);
-        }
-    }
-    return pressed ? 1.0f : 0.0f;
-}
 }  // namespace
 
 void InputSystem::init(SDL_Window* window, const Settings* settings) {
@@ -176,7 +158,10 @@ void InputSystem::rawParts(Action a, float& kb, float& ax) const {
                 break;
             case BindType::PadBtn:
                 for (auto* gc : controllers_)
-                    kb = std::max(kb, controllerButtonValue(gc, b.code));
+                    if (SDL_GameControllerGetButton(gc, (SDL_GameControllerButton)b.code)) {
+                        kb = 1.0f;
+                        break;
+                    }
                 break;
             case BindType::PadAxis: {
                 const int axis = b.code;
