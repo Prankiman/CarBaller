@@ -270,7 +270,6 @@ float InputSystem::applyDeadzone(float x, float y, float& ox, float& oy) const {
 }
 
 void InputSystem::update() {
-    SDL_GameControllerUpdate();
     std::memcpy(prevValue_, value_, sizeof(value_));
 
     Uint32 mouseState = SDL_GetMouseState(nullptr, nullptr);
