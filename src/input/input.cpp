@@ -309,9 +309,11 @@ void InputSystem::rawTrigger(float& rt, float& lt) const {
     }
 }
 
-void InputSystem::swivel(float& x, float& y) {
+void InputSystem::swivel(float& x, float& y, bool& mouseInput, bool& otherInput) {
     x = 0;
     y = 0;
+    mouseInput = false;
+    otherInput = false;
     // right stick
     float sx = 0, sy = 0;
     for (auto* gc : controllers_) {
@@ -323,17 +325,27 @@ void InputSystem::swivel(float& x, float& y) {
     float dx, dy;
     applyDeadzone(sx, sy, dx, dy);
     // right stick is hardcoded swivel unless a binding claimed its axes
-    if (!axisBound(SDL_CONTROLLER_AXIS_RIGHTX)) x += dx;
-    if (!axisBound(SDL_CONTROLLER_AXIS_RIGHTY)) y += -dy;   // stick up (+) = look up
+    if (!axisBound(SDL_CONTROLLER_AXIS_RIGHTX)) {
+        x += dx;
+        otherInput |= std::fabs(dx) > 1e-3f;
+    }
+    if (!axisBound(SDL_CONTROLLER_AXIS_RIGHTY)) {
+        y += -dy;   // stick up (+) = look up
+        otherInput |= std::fabs(dy) > 1e-3f;
+    }
 
     // keys
-    x += value_[int(Action::SwivelRight)] - value_[int(Action::SwivelLeft)];
-    y += value_[int(Action::SwivelUp)] - value_[int(Action::SwivelDown)];
+    const float keyX = value_[int(Action::SwivelRight)] - value_[int(Action::SwivelLeft)];
+    const float keyY = value_[int(Action::SwivelUp)] - value_[int(Action::SwivelDown)];
+    x += keyX;
+    y += keyY;
+    otherInput |= std::fabs(keyX) > 1e-3f || std::fabs(keyY) > 1e-3f;
 
     // mouse (consumed); mouseSens 1..100 (RL range), 10 == 0.016 rad/px
     if (settings_ && settings_->cam.mouseSwivel) {
         x += clampf(mouseDX_, -80, 80) * 0.0016f * settings_->cam.mouseSens;
         y += clampf(-mouseDY_, -80, 80) * 0.0016f * settings_->cam.mouseSens;
+        mouseInput = mouseDX_ != 0.0f || mouseDY_ != 0.0f;
     }
     mouseDX_ = mouseDY_ = 0;
     x = clampf(x, -1, 1);

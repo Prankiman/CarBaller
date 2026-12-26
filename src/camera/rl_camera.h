@@ -38,7 +38,8 @@ public:
 
     // swivelX/Y in [-1,1] (x=right, y=look up)
     void update(float dt, const CameraSettings& cs, const SimSnapshot& s,
-                float swivelX, float swivelY);
+                float swivelX, float swivelY, bool mouseSwivel = false,
+                bool otherSwivel = false);
 
     void kickShake(float amount) { shakeAmp_ = clampf(shakeAmp_ + amount, 0, 1.2f); }
     float shakeAmount() const { return shakeAmp_; }
@@ -80,4 +81,5 @@ private:
     float viewFovDeg_ = 110.0f;
     float shakeAmp_ = 0;
     float shakeTime_ = 0;
+    float mouseSnapDelay_ = 0;
 };
