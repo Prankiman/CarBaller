@@ -333,7 +333,7 @@ void RLCamera::update(float dt, const CameraSettings& cs, const SimSnapshot& s,
     if (otherSwivel) {
         mouseSnapDelay_ = 0.0f;
     } else if (mouseSwivel) {
-        mouseSnapDelay_ = 0.035f;
+        mouseSnapDelay_ = 0.18f;
     } else {
         mouseSnapDelay_ = std::max(0.0f, mouseSnapDelay_ - dt);
     }
