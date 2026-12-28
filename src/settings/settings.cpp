@@ -143,6 +143,7 @@ bool Settings::save(const std::string& path) const {
         {"launchSpeed", freeplay.launchSpeed}, {"launchAngle", freeplay.launchAngle},
         {"resetShotPreset", freeplay.resetShotPreset},
         {"gameSpeed", freeplay.gameSpeed}, {"carBody", freeplay.carBody},
+        {"detailedFennec", freeplay.detailedFennec},
         {"unlimitedBoost", freeplay.unlimitedBoost},
         {"refillAmount", freeplay.refillAmount},
     };
@@ -236,6 +237,7 @@ bool Settings::load(const std::string& path) {
             c.value("resetShotPreset", c.value("takePositionPreset", freeplay.resetShotPreset));
         freeplay.gameSpeed = c.value("gameSpeed", freeplay.gameSpeed);
         freeplay.carBody = c.value("carBody", freeplay.carBody);
+        freeplay.detailedFennec = c.value("detailedFennec", freeplay.detailedFennec);
         freeplay.unlimitedBoost =
             c.value("unlimitedBoost", freeplay.unlimitedBoost);
         freeplay.refillAmount = c.value("refillAmount", freeplay.refillAmount);

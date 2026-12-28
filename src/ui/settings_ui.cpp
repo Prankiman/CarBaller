@@ -635,6 +635,11 @@ void drawGarageTab(FreeplaySettings& f, bool& changed, bool& entryOpen) {
                "League hitbox (Fennec on Octane's, the Dominus on its own, "
                "longer and flatter). Switching respawns the car at kickoff.");
     f.carBody = car;
+    if (f.carBody == 0)
+        check("Detailed Fennec Body", &f.detailedFennec, changed,
+              "Use the included high-detail community-made fan model (CC "
+              "BY-NC-SA, not the Rocket League game asset). Turn this off for "
+              "the lightweight procedural body; hitbox and wheels are unchanged.");
 }
 
 void drawToolsTab(MiscSettings& m, bool& changed, bool& entryOpen) {

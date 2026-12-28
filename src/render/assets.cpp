@@ -542,7 +542,7 @@ bool buildFennecWheels(MeshBuilder& front, MeshBuilder& back,
 }  // namespace
 
 bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
-                       int car) {
+                       int car, bool detailedFennec) {
     {
         MeshBuilder mb;
         buildArenaFloor(mb);
@@ -565,7 +565,9 @@ bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
         // STLs are missing (keeps fresh/partial checkouts playable).
         if (car == 1)
             buildDominusBody(mb, modelDir);
-        if (mb.verts.empty() && !buildFennecBody(mb, modelDir)) buildCarBody(mb);
+        if (mb.verts.empty() &&
+            (!detailedFennec || !buildFennecBody(mb, modelDir)))
+            buildCarBody(mb);
         carBody.upload(mb.verts, mb.idx);
     }
     {

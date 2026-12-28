@@ -148,11 +148,11 @@ Col mapColorFor(const std::string& name) {
 }  // namespace
 
 bool Renderer::init(const std::string& meshDir, const std::string& modelDir,
-                    int carBody) {
+                    int carBody, bool detailedFennec) {
     bool ok = true;
     ok &= lit_.compile(LIT_VS, LIT_FS, "lit");
     ok &= unlit_.compile(UNLIT_VS, UNLIT_FS, "unlit");
-    ok &= assets_.build(meshDir, modelDir, carBody);
+    ok &= assets_.build(meshDir, modelDir, carBody, detailedFennec);
 
     // Aim-trainer board/target: unit quads in the local XY plane. The render
     // pass places them on the vertical panel with a 90-degree X rotation.
@@ -172,9 +172,10 @@ bool Renderer::init(const std::string& meshDir, const std::string& modelDir,
 }
 
 void Renderer::rebuildAssets(const std::string& meshDir,
-                             const std::string& modelDir, int carBody) {
+                             const std::string& modelDir, int carBody,
+                             bool detailedFennec) {
     assets_.destroy();
-    assets_.build(meshDir, modelDir, carBody);
+    assets_.build(meshDir, modelDir, carBody, detailedFennec);
     wheelSpin_ = 0;
 }
 

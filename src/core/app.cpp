@@ -85,6 +85,7 @@ struct App {
     bool needSave = false;
     int lastVsync = -1;
     int activeCarBody = 0;   // Car Body setting the sim/renderer were built for
+    bool activeDetailedFennec = true;
 
     // boost particle accumulator
     float boostAccum = 0;
@@ -352,6 +353,7 @@ int runApp(int argc, char** argv) {
     // ---- sim
     std::string meshDir = findMeshDir();
     a.activeCarBody = a.settings.freeplay.carBody;
+    a.activeDetailedFennec = a.settings.freeplay.detailedFennec;
     if (!a.sim.init(meshDir, a.activeCarBody)) {
         std::fprintf(stderr, "[app] sim init failed (mesh dir: %s)\n", meshDir.c_str());
         ImGui_ImplOpenGL3_Shutdown();
@@ -366,7 +368,8 @@ int runApp(int argc, char** argv) {
     a.sim.applyFreeplaySettings(a.settings.freeplay);
 
     // ---- renderer
-    if (!a.renderer.init(meshDir, findModelDir(), a.activeCarBody)) {
+    if (!a.renderer.init(meshDir, findModelDir(), a.activeCarBody,
+                         a.activeDetailedFennec)) {
         std::fprintf(stderr, "[app] renderer init failed\n");
         a.sim.shutdown();
         ImGui_ImplOpenGL3_Shutdown();
@@ -1088,14 +1091,14 @@ int runApp(int argc, char** argv) {
 
                 // Car Body switch: respawn the sim on the new hitbox and
                 // rebuild the body/wheel meshes to match.
+                bool rebuildCarAssets = false;
                 if (a.activeCarBody != a.settings.freeplay.carBody) {
                     a.activeCarBody = a.settings.freeplay.carBody;
                     a.sim.shutdown();
                     if (a.sim.init(meshDir, a.activeCarBody)) {
                         a.sim.applyControlSettings(a.settings.ctrl);
                         a.sim.applyFreeplaySettings(a.settings.freeplay);
-                        a.renderer.rebuildAssets(meshDir, findModelDir(),
-                                                 a.activeCarBody);
+                        rebuildCarAssets = true;
                         const RocketSim::CarConfig& cfg = a.sim.car()->config;
                         a.renderer.setHitboxDims(
                             V3(cfg.hitboxSize.x, cfg.hitboxSize.y, cfg.hitboxSize.z),
@@ -1110,6 +1113,14 @@ int runApp(int argc, char** argv) {
                         std::fprintf(stderr, "[app] sim re-init failed\n");
                     }
                 }
+                if (a.activeDetailedFennec != a.settings.freeplay.detailedFennec) {
+                    a.activeDetailedFennec = a.settings.freeplay.detailedFennec;
+                    rebuildCarAssets = true;
+                }
+                if (rebuildCarAssets)
+                    a.renderer.rebuildAssets(meshDir, findModelDir(),
+                                             a.activeCarBody,
+                                             a.activeDetailedFennec);
             }
             if (!pOpen) {
                 a.menuOpen = false;
