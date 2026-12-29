@@ -95,6 +95,7 @@ struct App {
     // wall-clock seconds (for debouncing hit feedback)
     double nowSec = 0;
     double lastHitFx = -1.0;
+    double lastRegionSpark = -1.0;
 
     // ---- custom maps / built-in aim trainer
     MapTabState mapTab;
@@ -404,17 +405,36 @@ int runApp(int argc, char** argv) {
     // hits (notable relative velocity) get feedback, at most ~10/s.
     a.sim.onBallHit = [&a](const BallHitEvent& ev) {
         const bool fresh = a.lastHitFx < 0 || (a.nowSec - a.lastHitFx) >= 0.1;
-        if (!fresh || ev.strength < 300.0f) return;
-        a.lastHitFx = a.nowSec;
-        a.audio.playBallHit(clampf(ev.strength / 3500.0f, 0.35f, 1.0f));
+        const bool strong = ev.strength >= 300.0f;
+        const bool strongFx = strong && fresh;
+        if (strongFx) {
+            a.lastHitFx = a.nowSec;
+            a.audio.playBallHit(clampf(ev.strength / 3500.0f, 0.35f, 1.0f));
+            if (a.settings.cam.shake)
+                a.cam.kickShake(clampf(ev.strength / 6000.0f, 0.05f, 0.9f));
+            if (a.settings.ctrl.vibration) {
+                float strongRumble = clampf(ev.strength / 3500.0f, 0.15f, 1.0f);
+                a.input.rumble(strongRumble, 0.0f, 140);
+            }
+        }
+        if (!a.settings.gfx.contactSparks) return;
+
         int q = a.settings.gfx.particleQuality;
-        if (a.settings.gfx.contactSparks)
-            a.particles.spawnContactSparks(ev.pos, ev.strength, q);
-        if (a.settings.cam.shake)
-            a.cam.kickShake(clampf(ev.strength / 6000.0f, 0.05f, 0.9f));
-        if (a.settings.ctrl.vibration) {
-            float strong = clampf(ev.strength / 3500.0f, 0.15f, 1.0f);
-            a.input.rumble(strong, 0.0f, 140);
+        // Corners, sides and the flat roof spark even on lighter touches
+        // (dribbling/rolling contact), debounced like the strong-hit burst.
+        // The sloped windshield/hood part of the roof never sparks.
+        if (ev.roofSlope) return;
+        const bool region = ev.corner || ev.side || ev.roof;
+        if (strongFx) {
+            a.particles.spawnContactSparks(ev.contact, ev.strength, q);
+        } else if (region) {
+            const bool regionFresh = a.lastRegionSpark < 0 ||
+                                     (a.nowSec - a.lastRegionSpark) >= 0.1;
+            if (regionFresh) {
+                a.lastRegionSpark = a.nowSec;
+                a.particles.spawnContactSparks(ev.contact,
+                                               std::max(ev.strength, 500.0f), q);
+            }
         }
     };
 

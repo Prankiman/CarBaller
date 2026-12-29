@@ -69,8 +69,9 @@ game.
   **Settings → Sound** (menu/UI, boost, engine, ball contact, ball surface
   impacts, jump, flip, flip reset and supersonic) alongside the master volume.
 - **Visual effects** — toggleable contact sparks that burst from the car-ball
-  contact point and semi-opaque streaks emitted from the car's four corners
-  during a flip/dodge (**Settings → Graphics**).
+  contact point (including lighter corner, side and flat-roof touches, but not
+  the sloped windshield/hood part of the roof) and semi-opaque streaks emitted
+  from the car's four corners during a flip/dodge (**Settings → Graphics**).
 - **See-through walls** — walls and ceiling stay glassy like RL, with a Wall
   Opacity slider (invisible → solid).
 - **Training overlays** — **Settings → Tools** adds a hot-pink ball target

@@ -46,9 +46,17 @@ struct SimSnapshot {
 };
 
 struct BallHitEvent {
-    V3 pos;
+    V3 pos;             // ball centre at the hit
+    V3 contact;         // world-space car-ball contact point (on the ball surface)
     float strength = 0;
     uint64_t tick = 0;
+    // Contact region on the car's hitbox in car-local space. Corners are
+    // edges/vertices (two or more box faces); roofSlope is the raked part of
+    // the top face (windshield/hood), which does not emit contact sparks.
+    bool corner = false;
+    bool side = false;
+    bool roof = false;       // flat roof only
+    bool roofSlope = false;  // sloped part of the roof
 };
 
 struct BallSurfaceHitEvent {

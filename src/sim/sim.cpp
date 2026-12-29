@@ -113,6 +113,54 @@ static bool ballAtWheels(const CarState& c, const BallState& b, const CarConfig&
     return v.z <= -0.3f * dist;
 }
 
+// Classify where a car-ball contact sits on the car's physics box. Ball
+// contacts on the roof have to be split into the flat roof and the raked
+// windshield/hood part of the top face: in car-local +X (forward), the flat
+// roof ends around where the detailed Fennec greenhouse starts to slope down
+// (~11 uu forward of the origin in the scaled model); anything further
+// forward on the top face is the slope. Contact points come from Bullet's
+// ball-local manifold point, so rotate them back to world space first.
+static void classifyCarContact(const CarState& c, const BallState& b,
+                               const CarConfig& cfg, const Vec& relPosOnBall,
+                               V3& contactOut, bool& corner, bool& side,
+                               bool& roof, bool& roofSlope) {
+    const Vec relWorld =
+        b.rotMat.forward * relPosOnBall.x +
+        b.rotMat.right * relPosOnBall.y +
+        b.rotMat.up * relPosOnBall.z;
+    const V3 contact = toV3(b.pos + relWorld);
+    contactOut = contact;
+
+    const V3 off(cfg.hitboxPosOffset.x, cfg.hitboxPosOffset.y,
+                 cfg.hitboxPosOffset.z);
+    const V3 half(cfg.hitboxSize.x * 0.5f, cfg.hitboxSize.y * 0.5f,
+                  cfg.hitboxSize.z * 0.5f);
+    const V3 d = contact - toV3(c.pos);
+    const V3 f = toV3(c.rotMat.forward), r = toV3(c.rotMat.right),
+             u = toV3(c.rotMat.up);
+    const V3 q = V3(d.dot(f), d.dot(r), d.dot(u)) - off;
+
+    // Distance to each pair of box planes. A manifold point on the ball
+    // surface sits right on the box face, with a little penetration slack.
+    constexpr float kFaceBand = 10.0f;   // uu
+    const bool nearX = std::fabs(std::fabs(q.x) - half.x) <= kFaceBand;
+    const bool nearY = std::fabs(std::fabs(q.y) - half.y) <= kFaceBand;
+    const bool nearZ = std::fabs(std::fabs(q.z) - half.z) <= kFaceBand;
+    const int faces = int(nearX) + int(nearY) + int(nearZ);
+
+    corner = faces >= 2;
+    side = nearY && !corner;
+    roof = false;
+    roofSlope = false;
+    if (nearZ && !corner) {
+        const float carX = q.x + off.x;
+        constexpr float kRoofRearX = -44.0f;    // rear edge of the flat roof
+        constexpr float kRoofFlatFrontX = 11.0f; // windshield slope begins
+        if (carX >= kRoofRearX && carX <= kRoofFlatFrontX) roof = true;
+        else roofSlope = true;
+    }
+}
+
 // Rotation that takes the player's current basis onto the ghost's target basis:
 // axis = (sum of current_k x target_k) normalized, angle from the trace. Both
 // frames are orthonormal, so this is the shortest rotation between them.
@@ -288,6 +336,9 @@ void Sim::stepOnce() {
             ev.pos = toV3(hi.ballPos);
             ev.strength = hi.extraHitVel.Length();
             ev.tick = hi.tickCountWhenHit;
+            classifyCarContact(curCar_, curBall_, car_->config,
+                               hi.relativePosOnBall, ev.contact, ev.corner,
+                               ev.side, ev.roof, ev.roofSlope);
             onBallHit(ev);
         }
     }
