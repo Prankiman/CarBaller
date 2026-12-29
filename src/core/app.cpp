@@ -965,12 +965,16 @@ int runApp(int argc, char** argv) {
         rp.grassTexture = a.settings.gfx.grassTexture;
         rp.useSkyboxHdri = a.settings.gfx.useSkyboxHdri;
         rp.skyboxHdriPath = a.settings.gfx.skyboxHdriPath;
-        rp.carFinishColor = V3(a.settings.freeplay.carFinishColor[0],
-                               a.settings.freeplay.carFinishColor[1],
-                               a.settings.freeplay.carFinishColor[2]);
-        rp.carInnerColor = V3(a.settings.freeplay.carInnerColor[0],
-                              a.settings.freeplay.carInnerColor[1],
-                              a.settings.freeplay.carInnerColor[2]);
+        rp.carFinish.color = V3(a.settings.freeplay.carFinishColor[0],
+                                a.settings.freeplay.carFinishColor[1],
+                                a.settings.freeplay.carFinishColor[2]);
+        rp.carFinish.metallic = a.settings.freeplay.carFinishMetallic;
+        rp.carFinish.roughness = a.settings.freeplay.carFinishRoughness;
+        rp.carInner.color = V3(a.settings.freeplay.carInnerColor[0],
+                               a.settings.freeplay.carInnerColor[1],
+                               a.settings.freeplay.carInnerColor[2]);
+        rp.carInner.metallic = a.settings.freeplay.carInnerMetallic;
+        rp.carInner.roughness = a.settings.freeplay.carInnerRoughness;
         rp.aim = &a.sim.aimState();
         rp.carControl = a.sim.carControlActive() ? &a.sim.carControlState() : nullptr;
         a.renderer.render(a.cam, rp, a.particles);

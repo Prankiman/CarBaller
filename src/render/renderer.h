@@ -7,6 +7,12 @@
 #include "../maploader/map_data.h"
 #include "assets.h"
 
+struct CarPaint {
+    V3 color = V3(1, 1, 1);
+    float metallic = 0.0f;   // 0..1
+    float roughness = 0.5f;  // 0..1
+};
+
 struct RenderParams {
     int width = 1280, height = 720;
     float dt = 1.0f / 60;
@@ -23,8 +29,8 @@ struct RenderParams {
     bool grassTexture = false;
     bool useSkyboxHdri = false;
     std::string skyboxHdriPath;  // equirectangular image; ignored when empty
-    V3 carFinishColor = V3(1, 1, 1);
-    V3 carInnerColor = V3(1, 1, 1);
+    CarPaint carFinish;
+    CarPaint carInner;
     const AimTrainerState* aim = nullptr;  // built-in aim trainer panel/target
     // Car control trainer: the incoming ghost car, plus a cue to hide the ball
     // (it plays no part in the mode).
@@ -63,18 +69,19 @@ public:
     float lastFovX = 110.0f * (float)M_PI / 180.0f;
 
 private:
-    enum class LightingMaterial { None, Arena, Grass, Ball };
+    enum class LightingMaterial { None, Arena, Grass, Ball, CarPaint };
 
     void drawLit(const GpuMesh& mesh, const M4& model, int mode, float alpha = 1.0f,
                  const V3& tint = V3(1, 1, 1), bool grassSurface = false,
                  bool improvedLightingSurface = false,
-                 LightingMaterial material = LightingMaterial::None);
+                 LightingMaterial material = LightingMaterial::None,
+                 float metallic = -1.0f, float roughness = -1.0f);
     void drawUnlit(const GpuMesh& mesh, const M4& model, float alphaMul,
                    bool additive, bool textured = false);
     // Draw the car body + its four wheels from a frame transform. Used for the
     // player's car and for each incoming car-control ghost (with a tint).
-    void drawCar(const M4& model, const V3& tint, const V3& finishColor,
-                 const V3& innerColor, bool spinWheels, float steer, float dt,
+    void drawCar(const M4& model, const V3& tint, const CarPaint& finish,
+                 const CarPaint& inner, bool spinWheels, float steer, float dt,
                  float signedSpeed, bool onGround);
 
     // One drawn instance of custom map geometry: its local -> world transform

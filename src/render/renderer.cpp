@@ -74,6 +74,7 @@ uniform sampler2D uNormalMap;
 uniform sampler2D uReflectionMap;
 uniform int uGrassSurface;
 uniform int uImprovedLighting;
+uniform float uMetallic;
 uniform float uRoughness;
 uniform float uSpecularStrength;
 uniform float uReflectionStrength;
@@ -83,6 +84,58 @@ uniform vec3 uCameraPos;
 uniform vec3 uPointPos[5];
 uniform vec3 uPointColor[5];
 out vec4 frag;
+
+const float kPi = 3.14159265;
+
+float distributionGGX(float NdotH, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    return a2 / max(kPi * denom * denom, 1e-5);
+}
+
+float geometrySchlickGGX(float NdotX, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return NdotX / max(NdotX * (1.0 - k) + k, 1e-5);
+}
+
+float geometrySmith(float NdotV, float NdotL, float roughness) {
+    return geometrySchlickGGX(NdotV, roughness) *
+           geometrySchlickGGX(NdotL, roughness);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+    return F0 + (1.0 - F0) *
+        pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 fresnelSchlickRoughness(float cosTheta, vec3 F0, float roughness) {
+    return F0 + (max(vec3(1.0 - roughness), F0) - F0) *
+        pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+// Cook-Torrance direct lighting: GGX distribution, Smith geometry,
+// Schlick Fresnel. `metallic` uses a metallic work-flow where F0 is the
+// albedo for metals and 0.04 for dielectrics.
+vec3 cookTorrance(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo,
+                  float metallic, float roughness, float specScale) {
+    float NdotL = max(dot(N, L), 0.0);
+    if (NdotL <= 0.0) return vec3(0.0);
+    float NdotV = max(dot(N, V), 0.001);
+    vec3 H = normalize(V + L);
+    float NdotH = max(dot(N, H), 0.0);
+    float HdotV = max(dot(H, V), 0.0);
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    float D = distributionGGX(NdotH, roughness);
+    float G = geometrySmith(NdotV, NdotL, roughness);
+    vec3 F = fresnelSchlick(HdotV, F0);
+    vec3 specular = D * G * F / max(4.0 * NdotV * NdotL, 1e-4);
+    vec3 kd = (vec3(1.0) - F) * (1.0 - metallic);
+    vec3 diffuse = kd * albedo;
+    return (diffuse + specular * specScale) * radiance * NdotL;
+}
+
 void main() {
     vec3 N = normalize(vNrm);
     if (!gl_FrontFacing) N = -N;
@@ -104,35 +157,44 @@ void main() {
         float line2 = 1.0 - smoothstep(1.0, 3.0, min(f2.x, f2.y));
         albedo = mix(albedo, albedo * 1.35, line2 * 0.22);
     }
-    vec3 hemi = mix(vec3(0.70, 0.74, 0.84), vec3(1.05), N.z * 0.5 + 0.5);
-    vec3 lit;
+
+    vec3 V = normalize(uCameraPos - vWorld);
+    float metallic = clamp(uMetallic, 0.0, 1.0);
+    float roughness = clamp(uRoughness, 0.045, 1.0);
+    vec3 direct = vec3(0.0);
     if (uImprovedLighting != 0) {
-        vec3 V = normalize(uCameraPos - vWorld);
-        vec3 specular = vec3(0);
         for (int i = 0; i < 5; ++i) {
             vec3 toLight = uPointPos[i] - vWorld;
             float distanceSquared = max(dot(toLight, toLight), 1.0);
             vec3 L = toLight * inversesqrt(distanceSquared);
             float attenuation = 1.0 /
                 (1.0 + distanceSquared * 0.00000025);
-            vec3 H = normalize(L + V);
-            float specPower = mix(64.0, 8.0, uRoughness);
-            specular += uPointColor[i] *
-                pow(max(dot(N, H), 0.0), specPower) * attenuation;
+            vec3 radiance = uPointColor[i] * (attenuation * 3.0);
+            direct += cookTorrance(N, V, L, radiance, albedo, metallic,
+                                   roughness, uSpecularStrength);
         }
-        vec3 reflected = reflect(-V, N);
-        vec2 envUv = vec2(atan(reflected.y, reflected.x) / 6.2831853 + 0.5,
-                          acos(clamp(reflected.z, -1.0, 1.0)) / 3.1415927);
-        vec3 envReflection =
-            textureLod(uReflectionMap, envUv, uRoughness * 6.0).rgb;
-        lit = albedo * (vec3(0.035) * hemi + vPointDiffuse) +
-              specular * uSpecularStrength +
-              envReflection * uReflectionStrength;
     } else {
-        lit = albedo *
-            (vec3(0.36) * hemi +
-             vec3(1.0, 0.97, 0.90) * max(dot(N, -uLightDir), 0.0) * 0.95);
+        vec3 L = normalize(-uLightDir);
+        vec3 radiance = vec3(1.0, 0.97, 0.90) * 0.95;
+        direct = cookTorrance(N, V, L, radiance, albedo, metallic,
+                              roughness, uSpecularStrength);
     }
+
+    vec3 hemi = mix(vec3(0.70, 0.74, 0.84), vec3(1.05), N.z * 0.5 + 0.5);
+    float ambientScale = uImprovedLighting != 0 ? 0.035 : 0.36;
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    vec3 Fenv = fresnelSchlickRoughness(max(dot(N, V), 0.0), F0, roughness);
+    vec3 kdAmbient = (vec3(1.0) - Fenv) * (1.0 - metallic);
+    vec3 ambient = kdAmbient * albedo * hemi * ambientScale;
+
+    vec3 reflected = reflect(-V, N);
+    vec2 envUv = vec2(atan(reflected.y, reflected.x) / 6.2831853 + 0.5,
+                      acos(clamp(reflected.z, -1.0, 1.0)) / 3.1415927);
+    vec3 envReflection =
+        textureLod(uReflectionMap, envUv, roughness * 6.0).rgb;
+    vec3 specularIBL = envReflection * Fenv * uReflectionStrength;
+
+    vec3 lit = ambient + direct + specularIBL;
     frag = vec4(pow(max(lit, vec3(0)), vec3(1.0/2.2)), vCol.a * uAlpha);
 }
 )";
@@ -532,7 +594,8 @@ bool Renderer::aabbVisible(const V3& mn, const V3& mx) const {
 void Renderer::drawLit(const GpuMesh& mesh, const M4& model, int mode, float alpha,
                        const V3& tint, bool grassSurface,
                        bool improvedLightingSurface,
-                       LightingMaterial material) {
+                       LightingMaterial material, float metallicOverride,
+                       float roughnessOverride) {
     if (!mesh.valid()) return;
     lit_.setMat4("uModel", model.m);
     lit_.setInt("uMode", mode);
@@ -542,31 +605,40 @@ void Renderer::drawLit(const GpuMesh& mesh, const M4& model, int mode, float alp
     lit_.setFloat("uAlpha", alpha);   // GL defaults to 0 - must set every draw
     lit_.setVec3("uTint", tint.x, tint.y, tint.z);
     lit_.setFloat("uDisplacementScale", grassSurface ? 0.8f : 0.0f);
-    float roughness = 0.9f;
-    float specularStrength = 0.0f;
-    float reflectionStrength = 0.0f;
-    // The local assets have no PBR roughness maps, so each surface class gets
-    // a conservative set of constant response values.
+    float metallic = 0.0f;
+    float roughness = 0.85f;
+    float specularStrength = 0.25f;
+    float reflectionStrength = 0.08f;
+    // The local assets have no PBR metallic/roughness maps, so each surface
+    // class gets a conservative set of constant response values.
     switch (material) {
         case LightingMaterial::Arena:
             roughness = 0.94f;
-            specularStrength = 0.008f;
-            reflectionStrength = 0.006f;
+            specularStrength = 0.15f;
+            reflectionStrength = 0.03f;
             break;
         case LightingMaterial::Grass:
             roughness = 0.99f;
-            specularStrength = 0.002f;
-            reflectionStrength = 0.0015f;
+            specularStrength = 0.05f;
+            reflectionStrength = 0.015f;
             break;
         case LightingMaterial::Ball:
             roughness = 0.48f;
-            specularStrength = 0.075f;
-            reflectionStrength = 0.12f;
+            specularStrength = 0.6f;
+            reflectionStrength = 0.20f;
+            break;
+        case LightingMaterial::CarPaint:
+            roughness = 0.5f;
+            specularStrength = 1.0f;
+            reflectionStrength = 0.65f;
             break;
         case LightingMaterial::None:
             break;
     }
-    lit_.setFloat("uRoughness", roughness);
+    if (metallicOverride >= 0.0f) metallic = metallicOverride;
+    if (roughnessOverride >= 0.0f) roughness = roughnessOverride;
+    lit_.setFloat("uMetallic", std::clamp(metallic, 0.0f, 1.0f));
+    lit_.setFloat("uRoughness", std::clamp(roughness, 0.0f, 1.0f));
     lit_.setFloat("uSpecularStrength", specularStrength);
     lit_.setFloat("uReflectionStrength", reflectionStrength);
     mesh.draw();
@@ -575,19 +647,22 @@ void Renderer::drawLit(const GpuMesh& mesh, const M4& model, int mode, float alp
 // Body + wheels for one car frame. The player's car keeps the shared wheel
 // spin; ghosts pass spinWheels=false so they do not disturb it and their
 // wheels simply sit in their arches.
-void Renderer::drawCar(const M4& model, const V3& tint, const V3& finishColor,
-                       const V3& innerColor, bool spinWheels, float steer,
+void Renderer::drawCar(const M4& model, const V3& tint, const CarPaint& finish,
+                       const CarPaint& inner, bool spinWheels, float steer,
                        float dt, float signedSpeed, bool onGround) {
-    const V3 finishTint(tint.x * finishColor.x, tint.y * finishColor.y,
-                        tint.z * finishColor.z);
-    const V3 innerTint(tint.x * innerColor.x, tint.y * innerColor.y,
-                       tint.z * innerColor.z);
+    const V3 finishTint(tint.x * finish.color.x, tint.y * finish.color.y,
+                        tint.z * finish.color.z);
+    const V3 innerTint(tint.x * inner.color.x, tint.y * inner.color.y,
+                       tint.z * inner.color.z);
     assets_.carBodyTex.bind(0);
     drawLit(assets_.carBody, model, assets_.carBodyTex.valid() ? 1 : 2, 1.0f,
-            finishTint);
+            finishTint, false, true, LightingMaterial::CarPaint,
+            finish.metallic, finish.roughness);
     assets_.carChassisTex.bind(0);
     drawLit(assets_.carChassis, model,
-            assets_.carChassisTex.valid() ? 1 : 2, 1.0f, innerTint);
+            assets_.carChassisTex.valid() ? 1 : 2, 1.0f, innerTint,
+            false, true, LightingMaterial::CarPaint,
+            inner.metallic, inner.roughness);
     drawLit(assets_.carLenses, model, 2, 1.0f, tint);
 
     float avgR = 0;
@@ -682,10 +757,10 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     const bool grassMapsActive = grassTextureActive &&
                                  assets_.grassNormalTex.valid() &&
                                  assets_.grassHeightTex.valid();
-    if (improvedLighting_) {
-        if (p.useSkyboxHdri && skyboxTexture_.valid()) skyboxTexture_.bind(4);
-        else reflectionFallback_.bind(4);
-    }
+    // The reflection map is used by the PBR BRDF in both lighting modes so car
+    // paint metallic/roughness stays visible even with improved lighting off.
+    if (p.useSkyboxHdri && skyboxTexture_.valid()) skyboxTexture_.bind(4);
+    else reflectionFallback_.bind(4);
 
     // ---------- opaque
     if (mapOn) {
@@ -741,14 +816,14 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
                                           : V3(1.0f, 0.45f, 0.42f);
         const CarControlState& cc = *p.carControl;
         M4 model = M4::fromFrame(cc.cloneF, cc.cloneR, cc.cloneU, cc.clonePos);
-        drawCar(model, tint, V3(1, 1, 1), V3(1, 1, 1), false, 0.0f,
+        drawCar(model, tint, CarPaint{}, CarPaint{}, false, 0.0f,
                 p.dt, 0.0f, false);
     }
 
     // player car
     {
         M4 model = M4::fromFrame(s.carF, s.carR, s.carU, s.carPos);
-        drawCar(model, V3(1, 1, 1), p.carFinishColor, p.carInnerColor, true,
+        drawCar(model, V3(1, 1, 1), p.carFinish, p.carInner, true,
                 p.steerInput * 0.5f, p.dt, s.carVel.dot(s.carF), s.onGround);
     }
 

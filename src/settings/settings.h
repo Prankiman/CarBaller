@@ -111,6 +111,10 @@ struct FreeplaySettings {
     bool detailedBall = true;      // use the local ball mesh and atlas UVs
     std::array<float, 3> carFinishColor{1.0f, 1.0f, 1.0f};
     std::array<float, 3> carInnerColor{1.0f, 1.0f, 1.0f};
+    float carFinishMetallic = 0.0f;   // 0..1 metallic work-flow for outer paint
+    float carFinishRoughness = 0.5f;  // 0..1 (0 = mirror smooth)
+    float carInnerMetallic = 0.0f;
+    float carInnerRoughness = 0.5f;
     bool unlimitedBoost = true;    // boost never drains while held
     float refillAmount = 100.0f;   // Refill Boost key sets the meter to this (0..100)
 };

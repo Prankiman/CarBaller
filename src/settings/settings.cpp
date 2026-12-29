@@ -147,6 +147,10 @@ bool Settings::save(const std::string& path) const {
         {"detailedBall", freeplay.detailedBall},
         {"carFinishColor", freeplay.carFinishColor},
         {"carInnerColor", freeplay.carInnerColor},
+        {"carFinishMetallic", freeplay.carFinishMetallic},
+        {"carFinishRoughness", freeplay.carFinishRoughness},
+        {"carInnerMetallic", freeplay.carInnerMetallic},
+        {"carInnerRoughness", freeplay.carInnerRoughness},
         {"unlimitedBoost", freeplay.unlimitedBoost},
         {"refillAmount", freeplay.refillAmount},
     };
@@ -254,6 +258,14 @@ bool Settings::load(const std::string& path) {
             c.value("carFinishColor", freeplay.carFinishColor);
         freeplay.carInnerColor =
             c.value("carInnerColor", freeplay.carInnerColor);
+        freeplay.carFinishMetallic =
+            c.value("carFinishMetallic", freeplay.carFinishMetallic);
+        freeplay.carFinishRoughness =
+            c.value("carFinishRoughness", freeplay.carFinishRoughness);
+        freeplay.carInnerMetallic =
+            c.value("carInnerMetallic", freeplay.carInnerMetallic);
+        freeplay.carInnerRoughness =
+            c.value("carInnerRoughness", freeplay.carInnerRoughness);
         freeplay.unlimitedBoost =
             c.value("unlimitedBoost", freeplay.unlimitedBoost);
         freeplay.refillAmount = c.value("refillAmount", freeplay.refillAmount);
@@ -356,6 +368,14 @@ bool Settings::load(const std::string& path) {
         channel = clampf(channel, 0.0f, 1.0f);
     for (float& channel : freeplay.carInnerColor)
         channel = clampf(channel, 0.0f, 1.0f);
+    freeplay.carFinishMetallic =
+        clampf(freeplay.carFinishMetallic, 0.0f, 1.0f);
+    freeplay.carFinishRoughness =
+        clampf(freeplay.carFinishRoughness, 0.0f, 1.0f);
+    freeplay.carInnerMetallic =
+        clampf(freeplay.carInnerMetallic, 0.0f, 1.0f);
+    freeplay.carInnerRoughness =
+        clampf(freeplay.carInnerRoughness, 0.0f, 1.0f);
     freeplay.refillAmount = clampf(freeplay.refillAmount, 0.0f, 100.0f);
     aim.targetSize =
         clampf(aim.targetSize, kAimTargetSizeMin, kAimTargetSizeMax);

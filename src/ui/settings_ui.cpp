@@ -667,6 +667,22 @@ void drawGarageTab(FreeplaySettings& f, bool& changed, bool& entryOpen) {
     ImGui::SetItemTooltip(
         "Choose any RGB color for the separate chassis/inner geometry. "
         "Currently visible on the detailed Fennec.");
+    sliderF("Finish Metallic", &f.carFinishMetallic, 0.0f, 1.0f, "%.2f",
+            changed, entryOpen,
+            "Metallic work-flow for the outer finish. 0 = painted dielectric, "
+            "1 = bare metal whose reflections take on the finish color.");
+    sliderF("Finish Roughness", &f.carFinishRoughness, 0.0f, 1.0f, "%.2f",
+            changed, entryOpen,
+            "Surface roughness of the outer finish. 0 = mirror smooth with "
+            "sharp reflections, 1 = fully matte.");
+    sliderF("Inner Metallic", &f.carInnerMetallic, 0.0f, 1.0f, "%.2f",
+            changed, entryOpen,
+            "Metallic work-flow for the inner/chassis paint. 0 = painted "
+            "dielectric, 1 = bare metal.");
+    sliderF("Inner Roughness", &f.carInnerRoughness, 0.0f, 1.0f, "%.2f",
+            changed, entryOpen,
+            "Surface roughness of the inner/chassis paint. 0 = mirror smooth, "
+            "1 = fully matte.");
 }
 
 void drawToolsTab(MiscSettings& m, bool& changed, bool& entryOpen) {
