@@ -235,11 +235,15 @@ whether the standard DAR hint uses both directions, left only or right only.
 - [RocketSim](https://github.com/ZealanL/RocketSim) by ZealanL — the open-source
   RL physics simulation this whole project stands on.
 - [Dear ImGui](https://github.com/ocornut/imgui) by Omar Cornut — the settings UI.
+- [stb_image](https://github.com/nothings/stb) by Sean Barrett (public domain) —
+  image loading for skyboxes and local texture maps.
 - [SDL2](https://github.com/libsdl-org/SDL) — window, input and gamepad support.
 - OpenGL & GLEW — rendering.
 - [Rocket League](https://rocketleague.psyonix.com) by Psyonix — the game this
   trainer is modeled after; all geometry is procedural or built from publicly
   mirrored collision data, no game models are redistributed.
+- Grass texture maps used for local arena rendering were sourced from
+  [MalikAhed/Rocket-league-clone](https://github.com/MalikAhed/Rocket-league-clone).
 - Sound effects from
   [ItsBranK/RocketLeague-Audio](https://github.com/ItsBranK/RocketLeague-Audio)
   (The Unlicense): boost, engine, jump/flip, ball impact and menu UI sounds,

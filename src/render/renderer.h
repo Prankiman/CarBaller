@@ -19,6 +19,12 @@ struct RenderParams {
     bool showFlipReset = true;     // RL's flip reset disc under the car
     float wallOpacity = 1.0f;   // 0..1 shell opacity when camera is outside
     bool flatArena = false;      // air dribble: draw floor/markings only
+    bool improvedLighting = false;
+    bool grassTexture = false;
+    bool useSkyboxHdri = false;
+    std::string skyboxHdriPath;  // equirectangular image; ignored when empty
+    V3 carFinishColor = V3(1, 1, 1);
+    V3 carInnerColor = V3(1, 1, 1);
     const AimTrainerState* aim = nullptr;  // built-in aim trainer panel/target
     // Car control trainer: the incoming ghost car, plus a cue to hide the ball
     // (it plays no part in the mode).
@@ -28,13 +34,14 @@ struct RenderParams {
 class Renderer {
 public:
     bool init(const std::string& meshDir, const std::string& modelDir,
-              int carBody = 0, bool detailedFennec = true);
+              int carBody = 0, bool detailedFennec = true,
+              bool detailedBall = true);
     void shutdown();
 
     // Re-run asset builds after a Garage model change. Custom-map meshes,
     // shaders and hitbox outlines are untouched.
     void rebuildAssets(const std::string& meshDir, const std::string& modelDir,
-                       int carBody, bool detailedFennec);
+                       int carBody, bool detailedFennec, bool detailedBall);
 
     // Hitbox outline geometry (Settings > Graphics > Show Hitboxes).
     // carSize/carOffset: the physics box in car-local uu (RocketSim config);
@@ -56,14 +63,19 @@ public:
     float lastFovX = 110.0f * (float)M_PI / 180.0f;
 
 private:
+    enum class LightingMaterial { None, Arena, Grass, Ball };
+
     void drawLit(const GpuMesh& mesh, const M4& model, int mode, float alpha = 1.0f,
-                 const V3& tint = V3(1, 1, 1));
+                 const V3& tint = V3(1, 1, 1), bool grassSurface = false,
+                 bool improvedLightingSurface = false,
+                 LightingMaterial material = LightingMaterial::None);
     void drawUnlit(const GpuMesh& mesh, const M4& model, float alphaMul,
                    bool additive, bool textured = false);
     // Draw the car body + its four wheels from a frame transform. Used for the
     // player's car and for each incoming car-control ghost (with a tint).
-    void drawCar(const M4& model, const V3& tint, bool spinWheels, float steer,
-                 float dt, float signedSpeed, bool onGround);
+    void drawCar(const M4& model, const V3& tint, const V3& finishColor,
+                 const V3& innerColor, bool spinWheels, float steer, float dt,
+                 float signedSpeed, bool onGround);
 
     // One drawn instance of custom map geometry: its local -> world transform
     // plus the world AABB that transform produces, for frustum culling.
@@ -77,6 +89,11 @@ private:
 
     GameAssets assets_;
     Shader lit_, unlit_;
+    GpuMesh skyboxMesh_;
+    Texture2D skyboxTexture_;
+    Texture2D reflectionFallback_;
+    std::string skyboxImagePath_;
+    bool improvedLighting_ = false;
     M4 view_, proj_;
     int w_ = 0, h_ = 0;
 

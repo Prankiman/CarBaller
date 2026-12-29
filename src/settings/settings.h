@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <array>
 
 // ---------------------------------------------------------------- bindings
 
@@ -106,7 +107,10 @@ struct FreeplaySettings {
     int resetShotPreset = 0;       // index into presets
     float gameSpeed = 100.0f;      // 0..150 (%): global simulation speed
     int carBody = 0;               // 0 = Fennec body (Octane hitbox), 1 = Dominus
-    bool detailedFennec = true;    // use the included detailed Fennec fan model
+    bool detailedFennec = true;    // use the local detailed Fennec asset
+    bool detailedBall = true;      // use the local ball mesh and atlas UVs
+    std::array<float, 3> carFinishColor{1.0f, 1.0f, 1.0f};
+    std::array<float, 3> carInnerColor{1.0f, 1.0f, 1.0f};
     bool unlimitedBoost = true;    // boost never drains while held
     float refillAmount = 100.0f;   // Refill Boost key sets the meter to this (0..100)
 };
@@ -118,6 +122,10 @@ struct GraphicsSettings {
     int msaa = 0;                  // 0/4/8
     float wallOpacity = 0.30f;     // 0..1 walls/ceiling transparency (always on)
     bool showHitboxes = false;     // outline the car/ball physics hitboxes
+    bool improvedLighting = false; // five-point arena lighting + reflections
+    bool grassTexture = false;     // field texture, normal and height maps
+    bool useSkyboxHdri = false;    // draw the selected panorama behind the arena
+    std::string skyboxHdriPath;    // equirectangular image (HDR or LDR)
 };
 
 struct SoundSettings {

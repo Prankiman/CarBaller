@@ -144,6 +144,9 @@ bool Settings::save(const std::string& path) const {
         {"resetShotPreset", freeplay.resetShotPreset},
         {"gameSpeed", freeplay.gameSpeed}, {"carBody", freeplay.carBody},
         {"detailedFennec", freeplay.detailedFennec},
+        {"detailedBall", freeplay.detailedBall},
+        {"carFinishColor", freeplay.carFinishColor},
+        {"carInnerColor", freeplay.carInnerColor},
         {"unlimitedBoost", freeplay.unlimitedBoost},
         {"refillAmount", freeplay.refillAmount},
     };
@@ -151,6 +154,10 @@ bool Settings::save(const std::string& path) const {
         {"vsync", gfx.vsync}, {"fpsCap", gfx.fpsCap},
         {"particleQuality", gfx.particleQuality}, {"msaa", gfx.msaa},
         {"wallOpacity", gfx.wallOpacity}, {"showHitboxes", gfx.showHitboxes},
+        {"improvedLighting", gfx.improvedLighting},
+        {"grassTexture", gfx.grassTexture},
+        {"useSkyboxHdri", gfx.useSkyboxHdri},
+        {"skyboxHdriPath", gfx.skyboxHdriPath},
     };
     j["sound"] = {
         {"volume", sound.volume},
@@ -238,6 +245,11 @@ bool Settings::load(const std::string& path) {
         freeplay.gameSpeed = c.value("gameSpeed", freeplay.gameSpeed);
         freeplay.carBody = c.value("carBody", freeplay.carBody);
         freeplay.detailedFennec = c.value("detailedFennec", freeplay.detailedFennec);
+        freeplay.detailedBall = c.value("detailedBall", freeplay.detailedBall);
+        freeplay.carFinishColor =
+            c.value("carFinishColor", freeplay.carFinishColor);
+        freeplay.carInnerColor =
+            c.value("carInnerColor", freeplay.carInnerColor);
         freeplay.unlimitedBoost =
             c.value("unlimitedBoost", freeplay.unlimitedBoost);
         freeplay.refillAmount = c.value("refillAmount", freeplay.refillAmount);
@@ -250,6 +262,10 @@ bool Settings::load(const std::string& path) {
         gfx.msaa = c.value("msaa", gfx.msaa);
         gfx.wallOpacity = c.value("wallOpacity", gfx.wallOpacity);
         gfx.showHitboxes = c.value("showHitboxes", gfx.showHitboxes);
+        gfx.improvedLighting = c.value("improvedLighting", gfx.improvedLighting);
+        gfx.grassTexture = c.value("grassTexture", gfx.grassTexture);
+        gfx.useSkyboxHdri = c.value("useSkyboxHdri", gfx.useSkyboxHdri);
+        gfx.skyboxHdriPath = c.value("skyboxHdriPath", gfx.skyboxHdriPath);
     }
     if (j.contains("sound")) {
         auto& c = j["sound"];
@@ -327,6 +343,10 @@ bool Settings::load(const std::string& path) {
     freeplay.launchAngle = clampf(freeplay.launchAngle, -90.0f, 90.0f);
     freeplay.gameSpeed = clampf(freeplay.gameSpeed, 0.0f, 150.0f);
     if (freeplay.carBody < 0 || freeplay.carBody > 1) freeplay.carBody = 0;
+    for (float& channel : freeplay.carFinishColor)
+        channel = clampf(channel, 0.0f, 1.0f);
+    for (float& channel : freeplay.carInnerColor)
+        channel = clampf(channel, 0.0f, 1.0f);
     freeplay.refillAmount = clampf(freeplay.refillAmount, 0.0f, 100.0f);
     gfx.wallOpacity = clampf(gfx.wallOpacity, 0.0f, 1.0f);
     carControl.rounds = std::max(1, std::min(50, carControl.rounds));

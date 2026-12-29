@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <string>
 
 namespace {
@@ -636,10 +637,24 @@ void drawGarageTab(FreeplaySettings& f, bool& changed, bool& entryOpen) {
                "longer and flatter). Switching respawns the car at kickoff.");
     f.carBody = car;
     if (f.carBody == 0)
-        check("Detailed Fennec Body", &f.detailedFennec, changed,
-              "Use the included high-detail community-made fan model (CC "
-              "BY-NC-SA, not the Rocket League game asset). Turn this off for "
-              "the lightweight procedural body; hitbox and wheels are unchanged.");
+        check("Detailed Fennec Model", &f.detailedFennec, changed,
+              "On: use the local detailed Fennec mesh and diffuse maps. Off: "
+              "use the included low-poly Fennec STL. The Octane hitbox and "
+              "default wheels are unchanged.");
+    check("Detailed Ball Model", &f.detailedBall, changed,
+          "On: use the local ball mesh with its matching atlas UVs and diffuse "
+          "texture. Off: use a low-poly UV sphere with a procedural texture.");
+    if (ImGui::ColorEdit3("Finish Color", f.carFinishColor.data(),
+                          ImGuiColorEditFlags_PickerHueWheel))
+        changed = true;
+    ImGui::SetItemTooltip(
+        "Choose any RGB color for the car's outer finish.");
+    if (ImGui::ColorEdit3("Inner Color", f.carInnerColor.data(),
+                          ImGuiColorEditFlags_PickerHueWheel))
+        changed = true;
+    ImGui::SetItemTooltip(
+        "Choose any RGB color for the separate chassis/inner geometry. "
+        "Currently visible on the detailed Fennec.");
 }
 
 void drawToolsTab(MiscSettings& m, bool& changed, bool& entryOpen) {
@@ -978,6 +993,7 @@ bool SettingsUI::draw(Settings& settings, InputSystem& input, bool* pOpen, MapTa
         if (ImGui::BeginTabItem("Graphics")) {
             ImGui::PushID("Graphics");
             drawGraphicsTab(settings.gfx, changed, entryOpen);
+            drawArenaGraphicsSection(settings.gfx, changed);
             ImGui::PopID();
             ImGui::EndTabItem();
         }
@@ -1016,12 +1032,67 @@ bool SettingsUI::draw(Settings& settings, InputSystem& input, bool* pOpen, MapTa
 
 namespace {
 
-bool isMapExt(const std::string& name) {
+bool hasExtension(const std::string& name,
+                  std::initializer_list<const char*> extensions) {
     const size_t dot = name.find_last_of('.');
     if (dot == std::string::npos) return false;
-    std::string e = name.substr(dot + 1);
-    for (char& c : e) c = (char)std::tolower((unsigned char)c);
-    return e == "udk" || e == "upk";
+    std::string ext = name.substr(dot + 1);
+    for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+    for (const char* allowed : extensions) {
+        if (ext == allowed) return true;
+    }
+    return false;
+}
+
+bool isMapExt(const std::string& name) {
+    return hasExtension(name, {"udk", "upk"});
+}
+
+bool isSkyboxExt(const std::string& name) {
+    return hasExtension(name, {"hdr", "png", "jpg", "jpeg", "bmp", "tga",
+                               "ppm", "pnm"});
+}
+
+// Populate a folder browser: ".." plus sorted subdirectories and accepted files.
+template <typename AcceptFile>
+void listBrowserRows(const std::string& dir, AcceptFile acceptFile,
+                     std::vector<std::pair<std::string, bool>>& rows,
+                     bool& error) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    rows.clear();
+    error = false;
+
+    std::vector<std::string> dirs, files;
+    fs::directory_iterator it(dir, ec);
+    if (ec) {
+        error = true;
+        return;
+    }
+    const fs::directory_iterator end;
+    for (; it != end; it.increment(ec)) {
+        if (ec) {
+            error = true;
+            return;
+        }
+        const std::string name = it->path().filename().string();
+        if (name.empty() || name[0] == '.') continue;  // skips "." and ".."
+        std::error_code tec;
+        if (it->is_directory(tec)) {
+            dirs.push_back(name);
+        } else if (!tec && acceptFile(name)) {
+            files.push_back(name);
+        }
+    }
+
+    std::sort(dirs.begin(), dirs.end());
+    std::sort(files.begin(), files.end());
+
+    const fs::path cur = fs::path(dir).lexically_normal();
+    if (cur.has_parent_path() && cur.parent_path() != cur)
+        rows.emplace_back("..", true);
+    for (const std::string& d : dirs) rows.emplace_back(d, true);
+    for (const std::string& f : files) rows.emplace_back(f, false);
 }
 
 }  // namespace
@@ -1041,38 +1112,108 @@ void SettingsUI::refreshBrowse() {
         if (browseDir_.empty()) browseDir_ = fs::current_path(ec).string();
     }
 
-    browseRows_.clear();
-    browseError_ = false;
+    listBrowserRows(browseDir_, isMapExt, browseRows_, browseError_);
+}
 
-    std::vector<std::string> dirs, files;
-    fs::directory_iterator it(browseDir_, ec);
-    if (ec) {
-        browseError_ = true;
+void SettingsUI::refreshSkyboxBrowse() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (skyboxBrowseDir_.empty())
+        skyboxBrowseDir_ = fs::current_path(ec).string();
+
+    listBrowserRows(skyboxBrowseDir_, isSkyboxExt, skyboxBrowseRows_,
+                    skyboxBrowseError_);
+}
+
+void SettingsUI::drawArenaGraphicsSection(GraphicsSettings& graphics,
+                                          bool& changed) {
+    ImGui::SeparatorText("Arena and Skybox");
+    check("Improved Lighting", &graphics.improvedLighting, changed,
+          "Enable five arena point lights with matte materials and subdued "
+          "environment reflections on the grass, walls, roof and ball.");
+    check("Grass Texture", &graphics.grassTexture, changed,
+          "Apply the field grass texture, normal bump map, and subtle height "
+          "displacement to the floor only. Arena walls and outside geometry "
+          "remain unchanged.");
+    check("Use Custom HDRI Skybox", &graphics.useSkyboxHdri, changed,
+          "Use the selected equirectangular image as the skybox behind the arena.");
+
+    if (ImGui::Button("Choose HDRI Image")) {
+        if (skyboxBrowseDir_.empty()) {
+            std::error_code ec;
+            if (!graphics.skyboxHdriPath.empty()) {
+                const auto parent =
+                    std::filesystem::path(graphics.skyboxHdriPath).parent_path();
+                if (std::filesystem::is_directory(parent, ec))
+                    skyboxBrowseDir_ = parent.string();
+            }
+            if (skyboxBrowseDir_.empty())
+                skyboxBrowseDir_ = std::filesystem::current_path(ec).string();
+        }
+        refreshSkyboxBrowse();
+        skyboxPickerOpen_ = true;
+        ImGui::OpenPopup("Choose HDRI Image");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear HDRI")) {
+        graphics.skyboxHdriPath.clear();
+        graphics.useSkyboxHdri = false;
+        changed = true;
+    }
+    if (graphics.skyboxHdriPath.empty())
+        ImGui::TextDisabled("No skybox image selected.");
+    else
+        ImGui::TextWrapped("Image: %s", graphics.skyboxHdriPath.c_str());
+    if (graphics.useSkyboxHdri && graphics.skyboxHdriPath.empty())
+        ImGui::TextDisabled("Choose an image to enable the custom skybox.");
+
+    if (!ImGui::BeginPopupModal("Choose HDRI Image", &skyboxPickerOpen_,
+                                ImGuiWindowFlags_AlwaysAutoResize))
         return;
-    }
-    const fs::directory_iterator end;
-    for (; it != end; it.increment(ec)) {
-        if (ec) {
-            browseError_ = true;
-            return;
-        }
-        const std::string name = it->path().filename().string();
-        if (name.empty() || name[0] == '.') continue;  // skips "." and ".."
-        std::error_code tec;
-        if (it->is_directory(tec)) {
-            dirs.push_back(name);
-        } else if (!tec && isMapExt(name)) {
-            files.push_back(name);
-        }
-    }
 
-    std::sort(dirs.begin(), dirs.end());
-    std::sort(files.begin(), files.end());
+    if (ImGui::SmallButton("Up")) {
+        std::filesystem::path parent =
+            std::filesystem::path(skyboxBrowseDir_).parent_path();
+        if (parent.empty()) parent = std::filesystem::path(skyboxBrowseDir_).root_path();
+        skyboxBrowseDir_ = parent.string();
+        refreshSkyboxBrowse();
+    }
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Refresh")) refreshSkyboxBrowse();
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", skyboxBrowseDir_.c_str());
 
-    const fs::path cur = fs::path(browseDir_).lexically_normal();
-    if (cur.has_parent_path() && cur.parent_path() != cur) browseRows_.emplace_back("..", true);
-    for (const std::string& d : dirs) browseRows_.emplace_back(d, true);
-    for (const std::string& f : files) browseRows_.emplace_back(f, false);
+    if (skyboxBrowseError_) {
+        ImGui::TextColored(ImVec4(1, 0.45f, 0.42f, 1),
+                           "Cannot read this folder.");
+    }
+    ImGui::BeginChild("##skyboxfiles", ImVec2(560, 280), true);
+    for (size_t i = 0; i < skyboxBrowseRows_.size(); ++i) {
+        const auto& [name, isDir] = skyboxBrowseRows_[i];
+        ImGui::PushID(int(i));
+        if (ImGui::Selectable(((isDir ? "> " : "") + name).c_str())) {
+            const std::filesystem::path selected =
+                std::filesystem::path(skyboxBrowseDir_) / name;
+            if (isDir) {
+                skyboxBrowseDir_ = selected.lexically_normal().string();
+                refreshSkyboxBrowse();
+            } else {
+                std::error_code ec;
+                const auto absolute = std::filesystem::absolute(selected, ec);
+                graphics.skyboxHdriPath =
+                    (ec ? selected : absolute).lexically_normal().string();
+                graphics.useSkyboxHdri = true;
+                changed = true;
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::PopID();
+    }
+    if (skyboxBrowseRows_.empty() && !skyboxBrowseError_)
+        ImGui::TextDisabled("No supported panorama images in this folder.");
+    ImGui::EndChild();
+    if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
 }
 
 void SettingsUI::drawMapTab(MapTabState& map, bool& changed) {

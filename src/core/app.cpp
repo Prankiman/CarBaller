@@ -86,6 +86,7 @@ struct App {
     int lastVsync = -1;
     int activeCarBody = 0;   // Car Body setting the sim/renderer were built for
     bool activeDetailedFennec = true;
+    bool activeDetailedBall = true;
 
     // boost particle accumulator
     float boostAccum = 0;
@@ -354,6 +355,7 @@ int runApp(int argc, char** argv) {
     std::string meshDir = findMeshDir();
     a.activeCarBody = a.settings.freeplay.carBody;
     a.activeDetailedFennec = a.settings.freeplay.detailedFennec;
+    a.activeDetailedBall = a.settings.freeplay.detailedBall;
     if (!a.sim.init(meshDir, a.activeCarBody)) {
         std::fprintf(stderr, "[app] sim init failed (mesh dir: %s)\n", meshDir.c_str());
         ImGui_ImplOpenGL3_Shutdown();
@@ -369,7 +371,7 @@ int runApp(int argc, char** argv) {
 
     // ---- renderer
     if (!a.renderer.init(meshDir, findModelDir(), a.activeCarBody,
-                         a.activeDetailedFennec)) {
+                         a.activeDetailedFennec, a.activeDetailedBall)) {
         std::fprintf(stderr, "[app] renderer init failed\n");
         a.sim.shutdown();
         ImGui_ImplOpenGL3_Shutdown();
@@ -957,6 +959,16 @@ int runApp(int argc, char** argv) {
         rp.showFlipReset = a.settings.cam.flipResetIndicator;
         rp.wallOpacity = a.settings.gfx.wallOpacity;
         rp.flatArena = a.sim.airDribbleActive();
+        rp.improvedLighting = a.settings.gfx.improvedLighting;
+        rp.grassTexture = a.settings.gfx.grassTexture;
+        rp.useSkyboxHdri = a.settings.gfx.useSkyboxHdri;
+        rp.skyboxHdriPath = a.settings.gfx.skyboxHdriPath;
+        rp.carFinishColor = V3(a.settings.freeplay.carFinishColor[0],
+                               a.settings.freeplay.carFinishColor[1],
+                               a.settings.freeplay.carFinishColor[2]);
+        rp.carInnerColor = V3(a.settings.freeplay.carInnerColor[0],
+                              a.settings.freeplay.carInnerColor[1],
+                              a.settings.freeplay.carInnerColor[2]);
         rp.aim = &a.sim.aimState();
         rp.carControl = a.sim.carControlActive() ? &a.sim.carControlState() : nullptr;
         a.renderer.render(a.cam, rp, a.particles);
@@ -1090,15 +1102,15 @@ int runApp(int argc, char** argv) {
                 a.audio.setMasterVolume(a.settings.sound.volume);
 
                 // Car Body switch: respawn the sim on the new hitbox and
-                // rebuild the body/wheel meshes to match.
-                bool rebuildCarAssets = false;
+                // rebuild the car/ball meshes to match.
+                bool rebuildAssets = false;
                 if (a.activeCarBody != a.settings.freeplay.carBody) {
                     a.activeCarBody = a.settings.freeplay.carBody;
                     a.sim.shutdown();
                     if (a.sim.init(meshDir, a.activeCarBody)) {
                         a.sim.applyControlSettings(a.settings.ctrl);
                         a.sim.applyFreeplaySettings(a.settings.freeplay);
-                        rebuildCarAssets = true;
+                        rebuildAssets = true;
                         const RocketSim::CarConfig& cfg = a.sim.car()->config;
                         a.renderer.setHitboxDims(
                             V3(cfg.hitboxSize.x, cfg.hitboxSize.y, cfg.hitboxSize.z),
@@ -1115,12 +1127,17 @@ int runApp(int argc, char** argv) {
                 }
                 if (a.activeDetailedFennec != a.settings.freeplay.detailedFennec) {
                     a.activeDetailedFennec = a.settings.freeplay.detailedFennec;
-                    rebuildCarAssets = true;
+                    rebuildAssets = true;
                 }
-                if (rebuildCarAssets)
+                if (a.activeDetailedBall != a.settings.freeplay.detailedBall) {
+                    a.activeDetailedBall = a.settings.freeplay.detailedBall;
+                    rebuildAssets = true;
+                }
+                if (rebuildAssets)
                     a.renderer.rebuildAssets(meshDir, findModelDir(),
                                              a.activeCarBody,
-                                             a.activeDetailedFennec);
+                                             a.activeDetailedFennec,
+                                             a.activeDetailedBall);
             }
             if (!pOpen) {
                 a.menuOpen = false;

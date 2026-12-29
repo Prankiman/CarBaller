@@ -1,14 +1,140 @@
 #include "assets.h"
 
+#include <SDL.h>
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <vector>
 
 namespace {
 
 constexpr float BT_TO_UU = 50.0f;
+
+bool loadBmpTexture(Texture2D& tex, const std::string& path,
+                    bool repeatS = true, bool repeatT = true) {
+    if (!std::filesystem::exists(path)) return false;
+    SDL_Surface* source = SDL_LoadBMP(path.c_str());
+    if (!source) {
+        std::fprintf(stderr, "[assets] failed to load %s: %s\n",
+                     path.c_str(), SDL_GetError());
+        return false;
+    }
+    SDL_Surface* rgba = SDL_ConvertSurfaceFormat(source, SDL_PIXELFORMAT_RGBA32, 0);
+    SDL_FreeSurface(source);
+    if (!rgba) {
+        std::fprintf(stderr, "[assets] failed to convert %s: %s\n",
+                     path.c_str(), SDL_GetError());
+        return false;
+    }
+    std::vector<uint8_t> pixels(size_t(rgba->w) * size_t(rgba->h) * 4);
+    for (int y = 0; y < rgba->h; ++y) {
+        const auto* row = static_cast<const uint8_t*>(rgba->pixels) +
+                          size_t(y) * size_t(rgba->pitch);
+        std::memcpy(pixels.data() + size_t(y) * size_t(rgba->w) * 4,
+                    row, size_t(rgba->w) * 4);
+    }
+    const bool ok = tex.create(rgba->w, rgba->h, pixels.data(),
+                               repeatS, repeatT, /*mips=*/true);
+    SDL_FreeSurface(rgba);
+    if (!ok) std::fprintf(stderr, "[assets] failed to upload %s\n", path.c_str());
+    return ok;
+}
+
+// Append a Wavefront OBJ (v/vt/vn and triangulated or polygonal f records).
+// Vertex normals and UVs are preserved; face winding is fixed against the
+// geometric normal so the renderer's front-face test stays reliable.
+// shadeWheelMaterials paints the tire dark and the rim light from the vertex
+// radius in the wheel's XZ plane (used by the detailed Fennec wheel asset).
+bool appendObj(const std::string& path, MeshBuilder& mb, const Col& color,
+               bool shadeWheelMaterials = false) {
+    constexpr float kWheelTireRadius = 9.5f;
+    std::ifstream file(path);
+    if (!file) return false;
+
+    std::vector<V3> positions, normals;
+    std::vector<std::pair<float, float>> uvs;
+    std::string line;
+    auto vertexIndex = [](int i, size_t size, size_t& out) {
+        if (i <= 0 || size_t(i) > size) return false;
+        out = size_t(i - 1);
+        return true;
+    };
+    while (std::getline(file, line)) {
+        std::istringstream row(line);
+        std::string kind;
+        row >> kind;
+        if (kind == "v") {
+            V3 p;
+            if (!(row >> p.x >> p.y >> p.z)) return false;
+            positions.push_back(p);
+        } else if (kind == "vt") {
+            float u = 0, v = 0;
+            if (!(row >> u >> v)) return false;
+            uvs.emplace_back(u, v);
+        } else if (kind == "vn") {
+            V3 n;
+            if (!(row >> n.x >> n.y >> n.z)) return false;
+            normals.push_back(n.norm());
+        } else if (kind == "f") {
+            struct Ref { size_t p, uv, n; };
+            std::vector<Ref> face;
+            std::string token;
+            while (row >> token) {
+                std::istringstream indices(token);
+                int p = 0, uv = 0, n = 0;
+                char slashA = 0, slashB = 0;
+                if (!(indices >> p >> slashA >> uv >> slashB >> n) ||
+                    slashA != '/' || slashB != '/') {
+                    std::fprintf(stderr, "[assets] invalid OBJ index in %s\n",
+                                 path.c_str());
+                    return false;
+                }
+                Ref ref{};
+                if (!vertexIndex(p, positions.size(), ref.p) ||
+                    !vertexIndex(uv, uvs.size(), ref.uv) ||
+                    !vertexIndex(n, normals.size(), ref.n)) {
+                    std::fprintf(stderr, "[assets] out-of-range OBJ index in %s\n",
+                                 path.c_str());
+                    return false;
+                }
+                face.push_back(ref);
+            }
+            for (size_t i = 1; i + 1 < face.size(); ++i) {
+                const Ref refs[3] = {face[0], face[i], face[i + 1]};
+                const V3 edgeA = positions[refs[1].p] - positions[refs[0].p];
+                const V3 edgeB = positions[refs[2].p] - positions[refs[0].p];
+                const V3 cross = edgeA.cross(edgeB);
+                if (cross.len() < 1e-12f) continue;
+                const V3 faceNormal = cross.norm();
+                Col faceColor = color;
+                if (shadeWheelMaterials) {
+                    float radius = 0;
+                    for (const Ref& ref : refs) {
+                        const V3& p = positions[ref.p];
+                        radius += std::sqrt(p.x * p.x + p.z * p.z) / 3.0f;
+                    }
+                    faceColor = radius > kWheelTireRadius
+                                    ? Col(0.045f, 0.05f, 0.06f, 1)
+                                    : Col(0.48f, 0.50f, 0.53f, 1);
+                }
+                uint32_t indices[3];
+                for (int j = 0; j < 3; ++j) {
+                    const V3& p = positions[refs[j].p];
+                    const V3& n = normals[refs[j].n];
+                    const auto& uv = uvs[refs[j].uv];
+                    indices[j] = mb.addVert(p, n, uv.first, uv.second, faceColor);
+                }
+                mb.triOriented(indices[0], indices[1], indices[2], faceNormal);
+            }
+        }
+    }
+    return !mb.idx.empty();
+}
 
 bool readCmf(const std::string& path, std::vector<int32_t>& tris, std::vector<float>& pts) {
     FILE* f = std::fopen(path.c_str(), "rb");
@@ -96,11 +222,30 @@ void appendCmf(MeshBuilder& mb, const std::string& path) {
 }
 
 void buildArenaFloor(MeshBuilder& mb) {
-    const Col floorC(0.105f, 0.140f, 0.215f, 1);
+    const Col floorC(1, 1, 1, 1);
     const float X = 4096, Y = 5120;
-
-    // floor (normal +Z)
-    mb.quad({-X, -Y, 0}, {X, -Y, 0}, {X, Y, 0}, {-X, Y, 0}, floorC);
+    // A tessellated grid so the optional grass height map can displace
+    // vertices in the vertex shader. UVs span the whole floor once.
+    constexpr int NX = 128, NY = 160;
+    std::vector<std::vector<uint32_t>> rows(NY + 1,
+                                            std::vector<uint32_t>(NX + 1));
+    for (int y = 0; y <= NY; ++y) {
+        const float v = float(y) / NY;
+        for (int x = 0; x <= NX; ++x) {
+            const float u = float(x) / NX;
+            rows[y][x] = mb.addVert(
+                V3(-X + 2.0f * X * u, -Y + 2.0f * Y * v, 0),
+                V3(0, 0, 1), u, v, floorC);
+        }
+    }
+    for (int y = 0; y < NY; ++y) {
+        for (int x = 0; x < NX; ++x) {
+            const uint32_t a = rows[y][x], b = rows[y][x + 1];
+            const uint32_t c = rows[y + 1][x + 1], d = rows[y + 1][x];
+            mb.triOriented(a, b, c, V3(0, 0, 1));
+            mb.triOriented(a, c, d, V3(0, 0, 1));
+        }
+    }
 }
 
 void buildArenaShell(MeshBuilder& mb, const std::string& meshDir) {
@@ -172,107 +317,6 @@ void buildWheel(MeshBuilder& mb, float r, float hw) {
     }
 }
 
-// ---------------------------------------------------------------- car body
-void buildCarBody(MeshBuilder& mb) {
-    const Col body(0.78f, 0.79f, 0.81f, 1);
-    const Col under(0.16f, 0.16f, 0.17f, 1);
-    const Col well(0.085f, 0.085f, 0.095f, 1);
-    const Col dark(0.13f, 0.13f, 0.14f, 1);
-    const Col glass(0.045f, 0.055f, 0.075f, 1);
-    const Col lightC(0.95f, 0.93f, 0.78f, 1);
-    const Col tailC(0.72f, 0.07f, 0.07f, 1);
-
-    auto rearArch = [](float x) {
-        float t = clampf((x + 33.75f) / 17.0f, -1, 1);
-        return 2.0f + 14.0f * std::sqrt(std::max(0.0f, 1 - t * t));
-    };
-    auto frontArch = [](float x) {
-        float t = clampf((x - 51.25f) / 15.0f, -1, 1);
-        return 2.0f + 12.0f * std::sqrt(std::max(0.0f, 1 - t * t));
-    };
-
-    // ---- main body profile (chains stored rear -> front, x ascending)
-    std::vector<std::pair<float, float>> bottom, top;
-    std::vector<Col> bc, tc;
-
-    bottom.push_back({-46, rearArch(-46)});  bc.push_back(well);
-    for (float x = -44; x <= -18.5f; x += 2) {
-        bottom.push_back({x, rearArch(x)});
-        bc.push_back(well);
-    }
-    bottom.push_back({-16.75f, 2}); bc.push_back(well);
-    bottom.push_back({0, 2});       bc.push_back(under);
-    bottom.push_back({36.25f, 2});  bc.push_back(well);
-    for (float x = 38; x <= 66.5f; x += 2) {
-        bottom.push_back({x, frontArch(x)});
-        bc.push_back(well);
-    }
-    bottom.push_back({74, 2});      bc.push_back(dark);   // front bumper (also front face)
-
-    top.push_back({-46, 32});  tc.push_back(body);  // rear lip spoiler
-    top.push_back({-44, 32});  tc.push_back(body);
-    top.push_back({-42, 30.6f}); tc.push_back(body);
-    top.push_back({0, 30});    tc.push_back(body);
-    top.push_back({48, 30});   tc.push_back(body);
-    top.push_back({60, 29.5f}); tc.push_back(body);
-    top.push_back({68, 27.5f}); tc.push_back(body);
-    top.push_back({74, 20});   tc.push_back(body);
-
-    mb.prismXZ(bottom, top, -43.35f, 43.35f, body, body, &bc, &tc);
-
-    // ---- cabin / greenhouse
-    std::vector<std::pair<float, float>> cb = {{-42, 30.5f}, {0, 30.5f}, {44, 30.5f}};
-    std::vector<std::pair<float, float>> ct = {{-42, 34}, {-33, 41}, {34, 41}};
-    std::vector<Col> cbc(3, body), ctc(3, body);
-    mb.prismXZ(cb, ct, -37, 37, body, body, &cbc, &ctc);
-
-    // ---- side windows (on the cabin caps, slightly proud)
-    for (int s : {-1, 1}) {
-        float y = s * 37.35f;
-        V3 n(0, s, 0);
-        mb.quadOriented(V3(-31, y, 32.6f), V3(33, y, 32.6f),
-                        V3(33, y, 39.6f), V3(-31, y, 39.6f), n, glass);
-    }
-
-    // ---- windshield (on the raked front face)
-    {
-        // profile edge: (44,30.5) -> (34,41); outward = normalize(dz, -dx) in (x,z)
-        auto pAt = [](float t) { return V3(44 - 10 * t, 0, 30.5f + 10.5f * t); };
-        V3 n = V3(10.5f, 0, 10.0f).norm();
-        V3 p0 = pAt(0.13f) + n * 0.45f;
-        V3 p1 = pAt(0.87f) + n * 0.45f;
-        mb.quadOriented(V3(p0.x, -33, p0.z), V3(p0.x, 33, p0.z),
-                        V3(p1.x, 33, p1.z), V3(p1.x, -33, p1.z), n, glass);
-    }
-    // ---- rear hatch glass
-    {
-        auto pAt = [](float t) { return V3(-42 + 9 * t, 0, 34 + 7 * t); };
-        V3 n = V3(-7.0f, 0, 9.0f).norm();
-        V3 p0 = pAt(0.16f) + n * 0.45f;
-        V3 p1 = pAt(0.86f) + n * 0.45f;
-        mb.quadOriented(V3(p0.x, -32, p0.z), V3(p0.x, 32, p0.z),
-                        V3(p1.x, 32, p1.z), V3(p1.x, -32, p1.z), n, glass);
-    }
-
-    // ---- headlights / grille / taillights
-    for (int s : {-1, 1}) {
-        float y0 = s * 24.0f, y1 = s * 40.0f;
-        mb.quadOriented(V3(74.4f, y0, 11), V3(74.4f, y1, 11),
-                        V3(74.4f, y1, 17.5f), V3(74.4f, y0, 17.5f), {1, 0, 0}, lightC);
-        mb.quadOriented(V3(-46.4f, s * 26.0f, 23), V3(-46.4f, s * 41.0f, 23),
-                        V3(-46.4f, s * 41.0f, 30), V3(-46.4f, s * 26.0f, 30), {-1, 0, 0}, tailC);
-    }
-    mb.quadOriented(V3(74.3f, -19, 4), V3(74.3f, 19, 4),
-                    V3(74.3f, 19, 9.5f), V3(74.3f, -19, 9.5f), {1, 0, 0}, Col(0.09f, 0.09f, 0.10f, 1));
-
-    // ---- belt-line trim (thin dark strip along the body sides)
-    for (int s : {-1, 1}) {
-        float y = s * 43.5f;
-        mb.quadOriented(V3(-46, y, 29.2f), V3(74, y, 29.2f),
-                        V3(74, y, 30.4f), V3(-46, y, 30.4f), V3(0, s, 0), dark);
-    }
-}
-
 // ---------------------------------------------------------------- ball tex
 void buildBallTexture(Texture2D& tex) {
     constexpr int W = 1024, H = 512;
@@ -321,7 +365,8 @@ void buildBallTexture(Texture2D& tex) {
             img.set(x, y, uint8_t(r * 255), uint8_t(g * 255), uint8_t(b * 255), 255);
         }
     }
-    tex.create(W, H, img.px.data(), /*repeat=*/true, /*mips=*/true);
+    tex.create(W, H, img.px.data(), /*repeatS=*/true, /*repeatT=*/false,
+               /*mips=*/true);
 }
 
 // ---------------------------------------------------------------- Fennec STL
@@ -385,6 +430,16 @@ constexpr float FBACK = -55.0f;   // rear-most body point (tail pokes out)
 constexpr float FGX = -12.01f;    // model body center (x, width axis)
 constexpr float FGY = -36.4f;     // model rear-most point (y, length axis)
 constexpr float CAR_GROUND = -17.0f;  // wheel contact plane in car space
+// The imported Fennec OBJ set shares one model-space origin and wheel layout.
+constexpr float DETAILED_FENNEC_SCALE = 1.10f;
+constexpr float DETAILED_WHEEL_RADIUS = 13.0504f * DETAILED_FENNEC_SCALE;
+// Local-asset wheel centers for FR, FL, RR, RL.
+const V3 DETAILED_WHEEL_MOUNTS[4] = {
+    {39.0511f, 21.5433f, -4.8893f},
+    {39.0511f, -21.5433f, -4.8893f},
+    {-29.2116f, 22.8976f, -3.7202f},
+    {-29.2116f, -22.8976f, -3.7202f},
+};
 
 // Model -> car: forward +Y -> +X (yaw -90 deg), width X -> -Y, ground to -17.
 V3 fennecBodyXf(const V3& p) {
@@ -515,8 +570,9 @@ bool buildDominusWheels(MeshBuilder& front, MeshBuilder& back,
     return !front.verts.empty() && !back.verts.empty();
 }
 
-// Fennec wheels: procedural spoked wheels (same builder as the Dominus),
-// mounted at the body's arch centers. The arch centers come from the model:
+// Low-poly Fennec wheels: the procedural set used before the detailed assets.
+// Their radii and arch centers share FK with the STL body, keeping them fitted
+// to its scaled arches. The centers come from the model:
 // front at X=51.25, rear at Y=-15.95, re-mapped with the body transform so
 // resizing/repositioning the shell cannot leave the wheels behind.
 bool buildFennecWheels(MeshBuilder& front, MeshBuilder& back,
@@ -539,14 +595,55 @@ bool buildFennecWheels(MeshBuilder& front, MeshBuilder& back,
     return !front.verts.empty() && !back.verts.empty();
 }
 
+V3 scaleAboutGround(const V3& p, float scale, float groundPivot) {
+    return V3(p.x * scale, p.y * scale,
+              groundPivot + (p.z - groundPivot) * scale);
+}
+
+void scaleMesh(MeshBuilder& mesh, float scale, float groundPivot) {
+    for (Vertex& vertex : mesh.verts) {
+        vertex.px *= scale;
+        vertex.py *= scale;
+        vertex.pz = groundPivot + (vertex.pz - groundPivot) * scale;
+    }
+}
+
+bool buildDetailedFennecWheels(MeshBuilder& front, MeshBuilder& back,
+                               WheelMount mounts[4],
+                               const std::filesystem::path& localAssets) {
+    MeshBuilder imported;
+    if (!appendObj((localAssets / "fennec_wheel.obj").string(), imported,
+                   Col(1, 1, 1, 1), /*shadeWheelMaterials=*/true))
+        return false;
+    scaleMesh(imported, DETAILED_FENNEC_SCALE, 0.0f);
+    front = std::move(imported);
+    back.verts = front.verts;
+    back.idx = front.idx;
+    for (int i = 0; i < 4; ++i) {
+        mounts[i] = {scaleAboutGround(DETAILED_WHEEL_MOUNTS[i],
+                                      DETAILED_FENNEC_SCALE, CAR_GROUND),
+                     DETAILED_WHEEL_RADIUS, i < 2};
+    }
+    return true;
+}
+
 }  // namespace
 
 bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
-                       int car, bool detailedFennec) {
+                       int car, bool detailedFennec, bool detailedBall) {
+    const std::filesystem::path localAssets =
+        std::filesystem::path(modelDir) / "local_preservation";
     {
         MeshBuilder mb;
         buildArenaFloor(mb);
         arenaFloor.upload(mb.verts, mb.idx);
+        loadBmpTexture(arenaFloorTex,
+                       (localAssets / "beckwith_field.bmp").string(),
+                       /*repeatS=*/false, /*repeatT=*/false);
+        grassNormalTex.loadImage((localAssets / "grass/grass_normal.png").string(),
+                                 /*repeatS=*/true, /*repeatT=*/true);
+        grassHeightTex.loadImage((localAssets / "grass/grass_height.png").string(),
+                                 /*repeatS=*/true, /*repeatT=*/true);
     }
     {
         MeshBuilder mb;
@@ -558,21 +655,58 @@ bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
         buildMarkings(mb);
         markings.upload(mb.verts, mb.idx);
     }
+    bool carBodyLoaded = false;
     {
-        MeshBuilder mb;
-        // Car body per the Car Body setting: Dominus (Sketchfab low-poly fanart)
-        // or the Thingiverse Fennec, each with a procedural fallback if its
-        // STLs are missing (keeps fresh/partial checkouts playable).
-        if (car == 1)
-            buildDominusBody(mb, modelDir);
-        if (mb.verts.empty() &&
-            (!detailedFennec || !buildFennecBody(mb, modelDir)))
-            buildCarBody(mb);
+        MeshBuilder mb, chassis, lenses;
+        bool localFennec = false;
+        if (car == 0 && detailedFennec) {
+            MeshBuilder bodyCandidate, chassisCandidate;
+            const bool bodyOk = appendObj(
+                (localAssets / "fennec_body.obj").string(), bodyCandidate,
+                Col(1, 1, 1, 1));
+            const bool chassisOk = appendObj(
+                (localAssets / "fennec_chassis.obj").string(), chassisCandidate,
+                Col(1, 1, 1, 1));
+            if (bodyOk && chassisOk) {
+                // The detailed OBJ is about 10-14% smaller than the fitted
+                // STL body; enlarge it 10% around the wheel contact plane.
+                scaleMesh(bodyCandidate, DETAILED_FENNEC_SCALE, CAR_GROUND);
+                scaleMesh(chassisCandidate, DETAILED_FENNEC_SCALE, CAR_GROUND);
+                mb = std::move(bodyCandidate);
+                chassis = std::move(chassisCandidate);
+                appendObj((localAssets / "fennec_lenses.obj").string(), lenses,
+                          Col(0.035f, 0.05f, 0.07f, 1));
+                scaleMesh(lenses, DETAILED_FENNEC_SCALE, CAR_GROUND);
+                loadBmpTexture(carBodyTex,
+                               (localAssets / "fennec_body.bmp").string());
+                loadBmpTexture(carChassisTex,
+                               (localAssets / "fennec_chassis.bmp").string());
+                localFennec = true;
+            }
+        }
+        // Use the installed high-detail model when requested; the tracked
+        // low-poly Fennec STL is the only fallback for that car.
+        bool bodyOk = localFennec;
+        if (!bodyOk && car == 1)
+            bodyOk = buildDominusBody(mb, modelDir);
+        if (!bodyOk && car == 0)
+            bodyOk = buildFennecBody(mb, modelDir);
+        if (!bodyOk)
+            std::fprintf(stderr,
+                         "[assets] failed to load car body for type %d from %s\n",
+                         car, modelDir.c_str());
+        carBodyLoaded = bodyOk;
         carBody.upload(mb.verts, mb.idx);
+        carChassis.upload(chassis.verts, chassis.idx);
+        carLenses.upload(lenses.verts, lenses.idx);
     }
     {
         MeshBuilder mbF, mbB;
         bool wheels = false;
+        // The low-poly Fennec keeps its matched procedural wheels.
+        if (car == 0 && detailedFennec)
+            wheels = buildDetailedFennecWheels(mbF, mbB, wheelMounts,
+                                               localAssets);
         if (car == 1)
             wheels = buildDominusWheels(mbF, mbB, wheelMounts, modelDir);
         if (!wheels && !buildFennecWheels(mbF, mbB, wheelMounts, modelDir)) {
@@ -587,11 +721,26 @@ bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
         wheelBack.upload(mbB.verts, mbB.idx);
     }
     {
-        MeshBuilder mb;
-        mb.sphere(V3(0, 0, 0), kBallRadius, 56, 28, Col(1, 1, 1, 1),
-                  /*uvForTexture=*/true);
-        ball.upload(mb.verts, mb.idx);
-        buildBallTexture(ballTex);
+        MeshBuilder detailedMesh;
+        const bool meshLoaded = detailedBall &&
+            appendObj((localAssets / "ball.obj").string(), detailedMesh,
+                      Col(1, 1, 1, 1));
+        const bool textureLoaded = meshLoaded &&
+            loadBmpTexture(ballTex, (localAssets / "ball_default.bmp").string(),
+                           /*repeatS=*/false, /*repeatT=*/false);
+        if (meshLoaded && textureLoaded) {
+            ball.upload(detailedMesh.verts, detailedMesh.idx);
+        } else {
+            if (detailedBall && !textureLoaded)
+                std::fprintf(stderr,
+                             "[assets] detailed ball mesh/texture unavailable; "
+                             "using low-poly ball\n");
+            MeshBuilder mb;
+            mb.sphere(V3(0, 0, 0), kBallRadius, 20, 12, Col(1, 1, 1, 1),
+                      /*uvForTexture=*/true);
+            ball.upload(mb.verts, mb.idx);
+            buildBallTexture(ballTex);
+        }
     }
     {
         MeshBuilder mb;
@@ -654,7 +803,8 @@ bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
                     rimIn, false, false);                                  // inner rim
         flipDisc.upload(mb.verts, mb.idx);
     }
-    return arenaFloor.valid() && arenaShell.valid() && carBody.valid() && ball.valid();
+    return arenaFloor.valid() && arenaShell.valid() && carBody.valid() &&
+           carBodyLoaded && ball.valid();
 }
 
 void GameAssets::destroy() {
@@ -662,8 +812,15 @@ void GameAssets::destroy() {
     arenaShell.destroy();
     markings.destroy();
     carBody.destroy();
+    carChassis.destroy();
+    carLenses.destroy();
     wheelFront.destroy();
     wheelBack.destroy();
+    carBodyTex.destroy();
+    carChassisTex.destroy();
+    arenaFloorTex.destroy();
+    grassNormalTex.destroy();
+    grassHeightTex.destroy();
     ball.destroy();
     indicator.destroy();
     indicatorInner.destroy();

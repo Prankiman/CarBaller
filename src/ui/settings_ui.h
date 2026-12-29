@@ -98,10 +98,16 @@ private:
     // Map tab: in-app browser over .udk/.upk files plus a manual path box.
     void drawMapTab(MapTabState& map, bool& changed);
     void refreshBrowse();
+    void drawArenaGraphicsSection(GraphicsSettings& graphics, bool& changed);
+    void refreshSkyboxBrowse();
 
     std::string browseDir_;                       // directory being listed
     std::vector<std::pair<std::string, bool>> browseRows_;  // (name, isDir)
     char pathBuf_[640] = {};
     bool browseError_ = false;
+    std::string skyboxBrowseDir_;
+    std::vector<std::pair<std::string, bool>> skyboxBrowseRows_;
+    bool skyboxBrowseError_ = false;
+    bool skyboxPickerOpen_ = false;
     bool valueEntryOpen_ = false;
 };

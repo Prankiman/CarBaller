@@ -14,14 +14,47 @@ layout(location=1) in vec3 aNrm;
 layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aCol;
 uniform mat4 uModel, uView, uProj;
+uniform int uGrassSurface;
+uniform int uImprovedLighting;
+uniform sampler2D uHeightMap;
+uniform sampler2D uNormalMap;
+uniform float uDisplacementScale;
+uniform vec3 uPointPos[5];
+uniform vec3 uPointColor[5];
 out vec3 vWorld;
 out vec3 vNrm;
+out vec3 vPointDiffuse;
 out vec2 vUV;
 out vec4 vCol;
 void main() {
-    vec4 w = uModel * vec4(aPos, 1.0);
+    vec3 localPos = aPos;
+    if (uGrassSurface != 0) {
+        float height = textureLod(uHeightMap, aUV * 32.0, 0.0).r;
+        localPos.z += (height - 0.5) * uDisplacementScale;
+    }
+    vec4 w = uModel * vec4(localPos, 1.0);
     vWorld = w.xyz;
     vNrm = mat3(uModel) * aNrm;
+    vPointDiffuse = vec3(0);
+    if (uImprovedLighting != 0) {
+        // Evaluate broad point lighting per vertex; fragments only sample maps.
+        vec3 N = normalize(vNrm);
+        if (uGrassSurface != 0) {
+            vec3 grassNormal =
+                textureLod(uNormalMap, aUV * 64.0, 0.0).xyz * 2.0 - 1.0;
+            grassNormal.xy *= 0.55;
+            N = normalize(grassNormal);
+        }
+        for (int i = 0; i < 5; ++i) {
+            vec3 toLight = uPointPos[i] - w.xyz;
+            float distanceSquared = max(dot(toLight, toLight), 1.0);
+            vec3 L = toLight * inversesqrt(distanceSquared);
+            float attenuation = 1.0 /
+                (1.0 + distanceSquared * 0.00000025);
+            vPointDiffuse += uPointColor[i] *
+                max(dot(N, L), 0.0) * attenuation * 3.0;
+        }
+    }
     vUV = aUV;
     vCol = aCol;
     gl_Position = uProj * uView * w;
@@ -31,19 +64,37 @@ void main() {
 const char* LIT_FS = R"(#version 330 core
 in vec3 vWorld;
 in vec3 vNrm;
+in vec3 vPointDiffuse;
 in vec2 vUV;
 in vec4 vCol;
 uniform int uMode;      // 0 = arena (world grid), 1 = textured, 2 = plain
 uniform float uAlpha;   // global alpha (see-through walls)
 uniform sampler2D uTex;
+uniform sampler2D uNormalMap;
+uniform sampler2D uReflectionMap;
+uniform int uGrassSurface;
+uniform int uImprovedLighting;
+uniform float uRoughness;
+uniform float uSpecularStrength;
+uniform float uReflectionStrength;
 uniform vec3 uLightDir; // direction the light travels
 uniform vec3 uTint;     // per-draw colour tint (car-control ghosts)
+uniform vec3 uCameraPos;
+uniform vec3 uPointPos[5];
+uniform vec3 uPointColor[5];
 out vec4 frag;
 void main() {
     vec3 N = normalize(vNrm);
     if (!gl_FrontFacing) N = -N;
     vec3 albedo = vCol.rgb * uTint;
-    if (uMode == 1) albedo *= texture(uTex, vUV).rgb;
+    if (uMode == 1) {
+        albedo *= texture(uTex, vUV).rgb;
+        if (uGrassSurface != 0) {
+            vec3 grassNormal = texture(uNormalMap, vUV * 64.0).xyz * 2.0 - 1.0;
+            grassNormal.xy *= 0.55;
+            N = normalize(grassNormal);
+        }
+    }
     if (uMode == 0) {
         vec2 g = abs(N.z) > 0.7 ? vWorld.xy : (abs(N.x) > 0.7 ? vWorld.zy : vWorld.xz);
         vec2 f1 = abs(fract(g / 1024.0) - 0.5) * 1024.0;
@@ -53,10 +104,36 @@ void main() {
         float line2 = 1.0 - smoothstep(1.0, 3.0, min(f2.x, f2.y));
         albedo = mix(albedo, albedo * 1.35, line2 * 0.22);
     }
-    float ndl = max(dot(N, -uLightDir), 0.0);
     vec3 hemi = mix(vec3(0.70, 0.74, 0.84), vec3(1.05), N.z * 0.5 + 0.5);
-    vec3 light = vec3(0.36) * hemi + vec3(1.0, 0.97, 0.90) * ndl * 0.95;
-    frag = vec4(pow(albedo * light, vec3(1.0/2.2)), vCol.a * uAlpha);
+    vec3 lit;
+    if (uImprovedLighting != 0) {
+        vec3 V = normalize(uCameraPos - vWorld);
+        vec3 specular = vec3(0);
+        for (int i = 0; i < 5; ++i) {
+            vec3 toLight = uPointPos[i] - vWorld;
+            float distanceSquared = max(dot(toLight, toLight), 1.0);
+            vec3 L = toLight * inversesqrt(distanceSquared);
+            float attenuation = 1.0 /
+                (1.0 + distanceSquared * 0.00000025);
+            vec3 H = normalize(L + V);
+            float specPower = mix(64.0, 8.0, uRoughness);
+            specular += uPointColor[i] *
+                pow(max(dot(N, H), 0.0), specPower) * attenuation;
+        }
+        vec3 reflected = reflect(-V, N);
+        vec2 envUv = vec2(atan(reflected.y, reflected.x) / 6.2831853 + 0.5,
+                          acos(clamp(reflected.z, -1.0, 1.0)) / 3.1415927);
+        vec3 envReflection =
+            textureLod(uReflectionMap, envUv, uRoughness * 6.0).rgb;
+        lit = albedo * (vec3(0.035) * hemi + vPointDiffuse) +
+              specular * uSpecularStrength +
+              envReflection * uReflectionStrength;
+    } else {
+        lit = albedo *
+            (vec3(0.36) * hemi +
+             vec3(1.0, 0.97, 0.90) * max(dot(N, -uLightDir), 0.0) * 0.95);
+    }
+    frag = vec4(pow(max(lit, vec3(0)), vec3(1.0/2.2)), vCol.a * uAlpha);
 }
 )";
 
@@ -99,6 +176,21 @@ void main() {
 
 const V3 SKY(0.31f, 0.35f, 0.45f);
 const V3 LIGHT_DIR(0.42f, -0.36f, -0.83f);  // light travels downward
+
+// Improved lighting rig: four corner lights and one overhead light. The
+// shaders loop over five entries, so keep this array in sync with their
+// point-light loop bounds.
+constexpr int kPointLightCount = 5;
+const V3 kPointLightPositions[kPointLightCount] = {
+    {-3500, -4300, 1750}, {3500, -4300, 1750},
+    {-3500, 4300, 1750},  {3500, 4300, 1750},
+    {0, 0, 1850},
+};
+const V3 kPointLightColors[kPointLightCount] = {
+    {1.0f, 0.84f, 0.68f}, {0.72f, 0.86f, 1.0f},
+    {0.78f, 1.0f, 0.82f}, {1.0f, 0.78f, 0.66f},
+    {1.0f, 0.96f, 0.84f},
+};
 
 // One outline segment a->b as two crossed quads of width t. From any view
 // angle at least one of the two faces you, so the outline never vanishes
@@ -148,11 +240,61 @@ Col mapColorFor(const std::string& name) {
 }  // namespace
 
 bool Renderer::init(const std::string& meshDir, const std::string& modelDir,
-                    int carBody, bool detailedFennec) {
+                    int carBody, bool detailedFennec, bool detailedBall) {
     bool ok = true;
     ok &= lit_.compile(LIT_VS, LIT_FS, "lit");
     ok &= unlit_.compile(UNLIT_VS, UNLIT_FS, "unlit");
-    ok &= assets_.build(meshDir, modelDir, carBody, detailedFennec);
+    ok &= assets_.build(meshDir, modelDir, carBody, detailedFennec, detailedBall);
+    lit_.use();
+    lit_.setInt("uHeightMap", 1);
+    lit_.setInt("uNormalMap", 2);
+    lit_.setInt("uReflectionMap", 4);
+    for (int i = 0; i < kPointLightCount; ++i) {
+        char uniform[32];
+        std::snprintf(uniform, sizeof(uniform), "uPointPos[%d]", i);
+        lit_.setVec3(uniform, kPointLightPositions[i].x,
+                     kPointLightPositions[i].y, kPointLightPositions[i].z);
+        std::snprintf(uniform, sizeof(uniform), "uPointColor[%d]", i);
+        lit_.setVec3(uniform, kPointLightColors[i].x, kPointLightColors[i].y,
+                     kPointLightColors[i].z);
+    }
+    {
+        constexpr int W = 256, H = 128;
+        Image reflection;
+        reflection.init(W, H);
+        const V3 zenith(0.12f, 0.17f, 0.26f);
+        const V3 horizon(0.42f, 0.48f, 0.58f);
+        const V3 ground(0.10f, 0.12f, 0.15f);
+        auto toByte = [](float value) {
+            return uint8_t(std::clamp(value, 0.0f, 1.0f) * 255.0f);
+        };
+        for (int y = 0; y < H; ++y) {
+            const float v = (float(y) + 0.5f) / H;
+            const float t = std::clamp(v * 2.0f, 0.0f, 1.0f);
+            const V3 base = v < 0.5f ? zenith * (1.0f - t) + horizon * t
+                                     : horizon * (2.0f - t) + ground * (t - 1.0f);
+            for (int x = 0; x < W; ++x) {
+                const float u = (float(x) + 0.5f) / W;
+                const float lampBand =
+                    std::pow(std::max(0.0f, 1.0f -
+                        std::fabs(std::sin(u * 5.0f * float(M_PI)))), 24.0f) *
+                    std::exp(-std::pow((v - 0.34f) * 28.0f, 2.0f));
+                reflection.set(x, y,
+                    toByte(base.x + lampBand * 0.45f),
+                    toByte(base.y + lampBand * 0.45f),
+                    toByte(base.z + lampBand * 0.45f), 255);
+            }
+        }
+        reflectionFallback_.create(W, H, reflection.px.data(),
+                                   /*repeatS=*/true, /*repeatT=*/false,
+                                   /*mips=*/true);
+    }
+    {
+        MeshBuilder mb;
+        mb.sphere(V3(0, 0, 0), 15000.0f, 96, 48, Col(1, 1, 1, 1),
+                  /*uvForTexture=*/true);
+        skyboxMesh_.upload(mb.verts, mb.idx);
+    }
 
     // Aim-trainer board/target: unit quads in the local XY plane. The render
     // pass places them on the vertical panel with a 90-degree X rotation.
@@ -173,14 +315,17 @@ bool Renderer::init(const std::string& meshDir, const std::string& modelDir,
 
 void Renderer::rebuildAssets(const std::string& meshDir,
                              const std::string& modelDir, int carBody,
-                             bool detailedFennec) {
+                             bool detailedFennec, bool detailedBall) {
     assets_.destroy();
-    assets_.build(meshDir, modelDir, carBody, detailedFennec);
+    assets_.build(meshDir, modelDir, carBody, detailedFennec, detailedBall);
     wheelSpin_ = 0;
 }
 
 void Renderer::shutdown() {
     assets_.destroy();
+    skyboxMesh_.destroy();
+    skyboxTexture_.destroy();
+    reflectionFallback_.destroy();
     for (GpuMesh& m : mapMesh_) m.destroy();
     mapMesh_.clear();
     mapInst_.clear();
@@ -385,21 +530,65 @@ bool Renderer::aabbVisible(const V3& mn, const V3& mx) const {
 }
 
 void Renderer::drawLit(const GpuMesh& mesh, const M4& model, int mode, float alpha,
-                       const V3& tint) {
+                       const V3& tint, bool grassSurface,
+                       bool improvedLightingSurface,
+                       LightingMaterial material) {
     if (!mesh.valid()) return;
     lit_.setMat4("uModel", model.m);
     lit_.setInt("uMode", mode);
+    lit_.setInt("uGrassSurface", grassSurface ? 1 : 0);
+    lit_.setInt("uImprovedLighting",
+                improvedLightingSurface && improvedLighting_ ? 1 : 0);
     lit_.setFloat("uAlpha", alpha);   // GL defaults to 0 - must set every draw
     lit_.setVec3("uTint", tint.x, tint.y, tint.z);
+    lit_.setFloat("uDisplacementScale", grassSurface ? 0.8f : 0.0f);
+    float roughness = 0.9f;
+    float specularStrength = 0.0f;
+    float reflectionStrength = 0.0f;
+    // The local assets have no PBR roughness maps, so each surface class gets
+    // a conservative set of constant response values.
+    switch (material) {
+        case LightingMaterial::Arena:
+            roughness = 0.94f;
+            specularStrength = 0.008f;
+            reflectionStrength = 0.006f;
+            break;
+        case LightingMaterial::Grass:
+            roughness = 0.99f;
+            specularStrength = 0.002f;
+            reflectionStrength = 0.0015f;
+            break;
+        case LightingMaterial::Ball:
+            roughness = 0.48f;
+            specularStrength = 0.075f;
+            reflectionStrength = 0.12f;
+            break;
+        case LightingMaterial::None:
+            break;
+    }
+    lit_.setFloat("uRoughness", roughness);
+    lit_.setFloat("uSpecularStrength", specularStrength);
+    lit_.setFloat("uReflectionStrength", reflectionStrength);
     mesh.draw();
 }
 
 // Body + wheels for one car frame. The player's car keeps the shared wheel
 // spin; ghosts pass spinWheels=false so they do not disturb it and their
 // wheels simply sit in their arches.
-void Renderer::drawCar(const M4& model, const V3& tint, bool spinWheels,
-                       float steer, float dt, float signedSpeed, bool onGround) {
-    drawLit(assets_.carBody, model, 2, 1.0f, tint);
+void Renderer::drawCar(const M4& model, const V3& tint, const V3& finishColor,
+                       const V3& innerColor, bool spinWheels, float steer,
+                       float dt, float signedSpeed, bool onGround) {
+    const V3 finishTint(tint.x * finishColor.x, tint.y * finishColor.y,
+                        tint.z * finishColor.z);
+    const V3 innerTint(tint.x * innerColor.x, tint.y * innerColor.y,
+                       tint.z * innerColor.z);
+    assets_.carBodyTex.bind(0);
+    drawLit(assets_.carBody, model, assets_.carBodyTex.valid() ? 1 : 2, 1.0f,
+            finishTint);
+    assets_.carChassisTex.bind(0);
+    drawLit(assets_.carChassis, model,
+            assets_.carChassisTex.valid() ? 1 : 2, 1.0f, innerTint);
+    drawLit(assets_.carLenses, model, 2, 1.0f, tint);
 
     float avgR = 0;
     for (const WheelMount& w : assets_.wheelMounts) avgR += w.r;
@@ -413,8 +602,8 @@ void Renderer::drawCar(const M4& model, const V3& tint, bool spinWheels,
         M4 local = M4::translate(w.pos);
         if (w.front) local = local * M4::rotateAxis(V3(0, 0, 1), steer);
         local = local * M4::rotateAxis(V3(0, 1, 0), spinWheels ? wheelSpin_ / (w.r / avgR) : 0.0f);
-        drawLit(w.front ? assets_.wheelFront : assets_.wheelBack, model * local, 2,
-                1.0f, tint);
+        drawLit(w.front ? assets_.wheelFront : assets_.wheelBack, model * local,
+                2, 1.0f, tint);
     }
 }
 
@@ -453,13 +642,34 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     proj_ = M4::perspectiveH(p.fovX, aspect, 10.0f, far);
 
     const bool trainerOn = p.carControl && p.carControl->active;
+    if (skyboxImagePath_ != p.skyboxHdriPath) {
+        skyboxTexture_.destroy();
+        skyboxImagePath_ = p.skyboxHdriPath;
+        if (!skyboxImagePath_.empty())
+            skyboxTexture_.loadImage(skyboxImagePath_, /*repeatS=*/true,
+                                     /*repeatT=*/false, /*mips=*/true);
+    }
+    if (p.useSkyboxHdri && skyboxTexture_.valid()) {
+        unlit_.use();
+        unlit_.setMat4("uView", view_.m);
+        unlit_.setMat4("uProj", proj_.m);
+        unlit_.setInt("uTex", 0);
+        skyboxTexture_.bind(0);
+        glDisable(GL_DEPTH_TEST);
+        glDepthMask(GL_FALSE);
+        drawUnlit(skyboxMesh_, M4::translate(cam.eye), 1.0f, false, true);
+        glDepthMask(GL_TRUE);
+        glEnable(GL_DEPTH_TEST);
+    }
 
     lit_.use();
     lit_.setMat4("uView", view_.m);
     lit_.setMat4("uProj", proj_.m);
     lit_.setVec3("uLightDir", LIGHT_DIR.x, LIGHT_DIR.y, LIGHT_DIR.z);
     lit_.setVec3("uTint", 1.0f, 1.0f, 1.0f);
+    lit_.setVec3("uCameraPos", cam.eye.x, cam.eye.y, cam.eye.z);
     lit_.setInt("uTex", 0);
+    improvedLighting_ = p.improvedLighting;
 
     // ---------- walls/ceiling are always see-through (like Rocket League);
     // only the floor stays fully solid. At opacity 1 the shell is just part
@@ -467,6 +677,15 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     const bool mapOn = !mapInst_.empty();
     const bool flat = p.flatArena && !mapOn;
     const bool seeThrough = !mapOn && !flat && p.wallOpacity < 0.999f;
+    const bool grassTextureActive = !mapOn && p.grassTexture &&
+                                    assets_.arenaFloorTex.valid();
+    const bool grassMapsActive = grassTextureActive &&
+                                 assets_.grassNormalTex.valid() &&
+                                 assets_.grassHeightTex.valid();
+    if (improvedLighting_) {
+        if (p.useSkyboxHdri && skyboxTexture_.valid()) skyboxTexture_.bind(4);
+        else reflectionFallback_.bind(4);
+    }
 
     // ---------- opaque
     if (mapOn) {
@@ -486,15 +705,31 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
         // soccar floor quad. Stretch the visual floor to keep it underfoot.
         const M4 floorModel = flat ? M4::scale(V3(12.0f, 12.0f, 1.0f))
                                    : M4::identity();
-        drawLit(assets_.arenaFloor, floorModel, 0);   // floor always solid
-        if (!seeThrough && !flat) drawLit(assets_.arenaShell, M4::identity(), 0);
+        if (grassTextureActive) assets_.arenaFloorTex.bind(0);
+        if (grassMapsActive) {
+            assets_.grassHeightTex.bind(1);
+            assets_.grassNormalTex.bind(2);
+        }
+        const V3 floorTint = grassTextureActive
+                                 ? V3(1, 1, 1)
+                                 : V3(0.105f, 0.140f, 0.215f);
+        drawLit(assets_.arenaFloor, floorModel, grassTextureActive ? 1 : 0,
+                1.0f, floorTint, grassMapsActive, true,
+                grassTextureActive ? LightingMaterial::Grass
+                                   : LightingMaterial::Arena);
+        // Floor stays solid; grass maps affect only the floor surface.
+        if (!seeThrough && !flat) {
+            drawLit(assets_.arenaShell, M4::identity(), 0, 1.0f,
+                    V3(1, 1, 1), false, true, LightingMaterial::Arena);
+        }
     }
 
     // ball (the car-control trainer has no use for it)
     if (!trainerOn) {
         M4 model = M4::fromFrame(s.ballF, s.ballR, s.ballU, s.ballPos);
         assets_.ballTex.bind(0);
-        drawLit(assets_.ball, model, 1);
+        drawLit(assets_.ball, model, 1, 1.0f, V3(1, 1, 1), false, true,
+                LightingMaterial::Ball);
     }
 
     // incoming car-control ghost: tinted blue while flying in, green/red for
@@ -506,14 +741,15 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
                                           : V3(1.0f, 0.45f, 0.42f);
         const CarControlState& cc = *p.carControl;
         M4 model = M4::fromFrame(cc.cloneF, cc.cloneR, cc.cloneU, cc.clonePos);
-        drawCar(model, tint, false, 0.0f, p.dt, 0.0f, false);
+        drawCar(model, tint, V3(1, 1, 1), V3(1, 1, 1), false, 0.0f,
+                p.dt, 0.0f, false);
     }
 
     // player car
     {
         M4 model = M4::fromFrame(s.carF, s.carR, s.carU, s.carPos);
-        drawCar(model, V3(1, 1, 1), true, p.steerInput * 0.5f, p.dt,
-                s.carVel.dot(s.carF), s.onGround);
+        drawCar(model, V3(1, 1, 1), p.carFinishColor, p.carInnerColor, true,
+                p.steerInput * 0.5f, p.dt, s.carVel.dot(s.carF), s.onGround);
     }
 
     // ---------- transparent
@@ -526,7 +762,8 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     unlit_.setMat4("uProj", proj_.m);
     unlit_.setInt("uTex", 0);
 
-    if (!mapOn) drawUnlit(assets_.markings, M4::identity(), 1.0f, false);
+    if (!mapOn && !grassTextureActive)
+        drawUnlit(assets_.markings, M4::identity(), 1.0f, false);
 
     if (p.showShadows) {
         // Both discs sit on the arena's fixed floor at z=3; a loaded map's
@@ -661,7 +898,8 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     if (seeThrough) {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         lit_.use();   // drawLit's uniforms must land on the lit program
-        drawLit(assets_.arenaShell, M4::identity(), 0, p.wallOpacity);
+        drawLit(assets_.arenaShell, M4::identity(), 0, p.wallOpacity,
+                V3(1, 1, 1), false, true, LightingMaterial::Arena);
     }
 
     glDepthMask(GL_TRUE);

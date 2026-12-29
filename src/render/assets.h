@@ -19,7 +19,9 @@ struct GameAssets {
     GpuMesh arenaFloor;  // floor quad only: always opaque, drawn first
     GpuMesh arenaShell;  // ceiling, side walls, .cmf ramps/nets (see-through)
     GpuMesh markings;     // field lines (unlit)
-    GpuMesh carBody;      // Fennec body (lit); procedural fallback
+    GpuMesh carBody;      // Fennec outer body
+    GpuMesh carChassis;   // Fennec chassis material section
+    GpuMesh carLenses;    // Fennec lamps and lens geometry
     GpuMesh wheelFront;   // front wheels (lit), drawn 2x with steer+spin
     GpuMesh wheelBack;    // rear wheels (lit), drawn 2x with spin
     WheelMount wheelMounts[4];  // FR, FL, RR, RL (from the model's arches)
@@ -38,10 +40,16 @@ struct GameAssets {
     static constexpr float kBallRadius = 91.25f;  // soccar ball, uu
     static constexpr float kInnerR = 60.0f;       // inner circle at contact
 
+    Texture2D carBodyTex;
+    Texture2D carChassisTex;
     Texture2D ballTex;
+    Texture2D arenaFloorTex;
+    Texture2D grassNormalTex;
+    Texture2D grassHeightTex;
 
     bool build(const std::string& meshDir, const std::string& modelDir,
-               int carBody = 0, bool detailedFennec = true);
+               int carBody = 0, bool detailedFennec = true,
+               bool detailedBall = true);
     // carBody: 0 = Fennec (Octane hitbox), 1 = Dominus.
     void destroy();
 };
