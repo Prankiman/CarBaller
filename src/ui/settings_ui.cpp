@@ -425,15 +425,27 @@ void drawFreeplayTab(FreeplaySettings& f, bool& changed, bool& entryOpen) {
     f.resetShotPreset = preset;
 }
 
-void drawAimTab(AimTabState& aim, bool mapLoaded) {
+void drawAimTab(AimTabState& aim, AimSettings& aimSettings, bool& changed,
+                bool& entryOpen, bool mapLoaded) {
     ImGui::TextWrapped(
         "CoCo's Aim training, normal mode: a bright-green square target sits on "
-        "a solid panel that covers almost the whole end wall. A ball drops from "
-        "just under the ceiling a little over a quarter pitch away, and you "
-        "start just ahead of midfield.");
+        "a solid panel that covers almost the whole end wall. By default a ball "
+        "drops from just under the ceiling a little over a quarter pitch away, "
+        "and you start just ahead of midfield.");
     ImGui::TextWrapped(
         "Hit the green square to extend your streak. A miss resets the streak "
         "to 0 and respawns the SAME target so you can retake the shot.");
+
+    ImGui::SeparatorText("Options");
+    sliderF("Target Size", &aimSettings.targetSize, kAimTargetSizeMin,
+            kAimTargetSizeMax, "%.0f%%", changed, entryOpen,
+            "Scale of the green target square relative to the default "
+            "300x300 uu target. Larger targets are easier to hit.");
+    sliderF("Spawn Height", &aimSettings.spawnHeight, 0.0f, kAimMaxSpawnHeight,
+            "%.0f uu", changed, entryOpen,
+            "Height of the ball's center above its resting position on the "
+            "floor when each attempt starts. 0 = resting on the floor; the "
+            "maximum is the original drop from just under the ceiling.");
 
     ImGui::Separator();
 
@@ -965,7 +977,7 @@ bool SettingsUI::draw(Settings& settings, InputSystem& input, bool* pOpen, MapTa
         }
         if (ImGui::BeginTabItem("Aim Trainer")) {
             ImGui::PushID("Aim Trainer");
-            drawAimTab(aim, map.loaded);
+            drawAimTab(aim, settings.aim, changed, entryOpen, map.loaded);
             ImGui::PopID();
             ImGui::EndTabItem();
         }

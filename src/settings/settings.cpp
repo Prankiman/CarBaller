@@ -150,6 +150,10 @@ bool Settings::save(const std::string& path) const {
         {"unlimitedBoost", freeplay.unlimitedBoost},
         {"refillAmount", freeplay.refillAmount},
     };
+    j["aim"] = {
+        {"targetSize", aim.targetSize},
+        {"spawnHeight", aim.spawnHeight},
+    };
     j["graphics"] = {
         {"vsync", gfx.vsync}, {"fpsCap", gfx.fpsCap},
         {"particleQuality", gfx.particleQuality}, {"msaa", gfx.msaa},
@@ -254,6 +258,11 @@ bool Settings::load(const std::string& path) {
             c.value("unlimitedBoost", freeplay.unlimitedBoost);
         freeplay.refillAmount = c.value("refillAmount", freeplay.refillAmount);
     }
+    if (j.contains("aim")) {
+        auto& c = j["aim"];
+        aim.targetSize = c.value("targetSize", aim.targetSize);
+        aim.spawnHeight = c.value("spawnHeight", aim.spawnHeight);
+    }
     if (j.contains("graphics")) {
         auto& c = j["graphics"];
         gfx.vsync = c.value("vsync", gfx.vsync);
@@ -348,6 +357,9 @@ bool Settings::load(const std::string& path) {
     for (float& channel : freeplay.carInnerColor)
         channel = clampf(channel, 0.0f, 1.0f);
     freeplay.refillAmount = clampf(freeplay.refillAmount, 0.0f, 100.0f);
+    aim.targetSize =
+        clampf(aim.targetSize, kAimTargetSizeMin, kAimTargetSizeMax);
+    aim.spawnHeight = clampf(aim.spawnHeight, 0.0f, kAimMaxSpawnHeight);
     gfx.wallOpacity = clampf(gfx.wallOpacity, 0.0f, 1.0f);
     carControl.rounds = std::max(1, std::min(50, carControl.rounds));
     carControl.approachSpeed = clampf(carControl.approachSpeed, 400.0f, 6000.0f);

@@ -115,6 +115,18 @@ struct FreeplaySettings {
     float refillAmount = 100.0f;   // Refill Boost key sets the meter to this (0..100)
 };
 
+// Aim trainer customization. Target size is a percentage of the default
+// 300x300 uu square. Spawn height is the ball's center above its resting
+// height on the floor; the default matches the original ceiling drop
+// (soccar center 1944.75 uu - BALL_REST_Z 93.15 uu = 1851.60 uu).
+constexpr float kAimTargetSizeMin = 100.0f;
+constexpr float kAimTargetSizeMax = 400.0f;
+constexpr float kAimMaxSpawnHeight = 1851.6f;
+struct AimSettings {
+    float targetSize = 100.0f;            // 100..400 (%)
+    float spawnHeight = kAimMaxSpawnHeight; // 0 = floor .. max = ceiling drop
+};
+
 struct GraphicsSettings {
     bool vsync = true;
     int fpsCap = 0;                // 0 = unlimited
@@ -158,6 +170,7 @@ struct Settings {
     CameraSettings cam;
     ControlSettings ctrl;
     FreeplaySettings freeplay;
+    AimSettings aim;
     GraphicsSettings gfx;
     SoundSettings sound;
     MiscSettings misc;

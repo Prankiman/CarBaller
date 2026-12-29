@@ -204,10 +204,14 @@ public:
     // Starts / stops the target-panel mode. Starting drops any custom map and
     // installs a solid panel in front of the backboard; stopping removes it
     // and returns to the normal freeplay arena.
-    void startAimTrainer();
+    void startAimTrainer(const AimSettings& as);
     void stopAimTrainer();
     bool aimActive() const { return aim_.active; }
     const AimTrainerState& aimState() const { return aim_; }
+    // Apply live target-size and spawn-height changes while active. Target
+    // size updates immediately; a new spawn height re-drops the current ball
+    // if it has not been touched yet, otherwise it applies on the next attempt.
+    void applyAimSettings(const AimSettings& as);
     // Re-arm the current attempt. newTarget=true rolls a fresh target square;
     // false keeps the same one (used for retaking a missed shot).
     void resetAimAttempt(bool newTarget);

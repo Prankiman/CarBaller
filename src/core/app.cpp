@@ -443,7 +443,7 @@ int runApp(int argc, char** argv) {
     // Every aim attempt teleports the car back behind the ball: snap the
     // camera rather than letting it swing across the whole pitch.
     a.sim.onAimAttemptStart = [&a]() { a.camResetPending = true; };
-    if (startAim) a.sim.startAimTrainer();
+    if (startAim) a.sim.startAimTrainer(a.settings.aim);
     if (startAir) a.sim.startAirDribble(a.settings.freeplay);
     if (startCarControl) a.sim.startCarControlTrainer(a.settings.carControl);
 
@@ -650,7 +650,7 @@ int runApp(int argc, char** argv) {
         // ---- built-in aim trainer requests (Aim Trainer tab)
         if (a.aimTab.startRequest) {
             a.aimTab.startRequest = false;
-            a.sim.startAimTrainer();
+            a.sim.startAimTrainer(a.settings.aim);
             a.camResetPending = true;
             pushToast(a, "Aim Trainer: hit the green square", 3.0);
         }
@@ -705,6 +705,8 @@ int runApp(int argc, char** argv) {
         }
         if (a.sim.carControlActive())
             a.sim.applyCarControlSettings(a.settings.carControl);
+        if (a.sim.aimActive())
+            a.sim.applyAimSettings(a.settings.aim);
 
         // what the Aim Trainer tab shows
         {

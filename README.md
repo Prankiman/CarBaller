@@ -36,7 +36,9 @@ game.
   (**Settings → Aim Trainer**). A bright-green square target sits on a solid
   panel covering almost the whole end wall; the ball drops from just below the
   ceiling a little over a quarter pitch away and you start just ahead of
-  midfield. Hitting the square extends your streak, a miss
+  midfield. The target size (100–400% of the default 300×300 square) and ball
+  spawn height (from the original ceiling drop down to floor level) are
+  adjustable. Hitting the square extends your streak, a miss
   resets it to zero and respawns the same target so you can retake the shot.
   Target hits and misses are tracked with best streak and accuracy, and the
   mode works on the default arena (loading it unloads any custom map).

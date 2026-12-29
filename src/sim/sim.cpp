@@ -52,8 +52,8 @@ static constexpr float kAimPanelHalfT = 20.0f;
 static constexpr float kAimPanelFrontY = kAimPanelCenterY - kAimPanelHalfT;
 static constexpr float kAimBallY = 2300.0f;            // ~2600 from panel face
 static constexpr float kAimCarY = 240.0f;              // ~2 Octane lengths ahead of centre
-// Roughly 3.5x the ball's cross-sectional area (a touch under 4x): the ball's
-// cross-section is pi*91.25^2, a 300x300 square is ~3.44x that.
+// Default target: roughly 3.5x the ball's cross-sectional area (a touch under
+// 4x): the ball's cross-section is pi*91.25^2, a 300x300 square is ~3.44x that.
 static constexpr float kAimTargetHalf = 150.0f;
 static constexpr float kAimHitPause = 0.55f;
 static constexpr float kAimMissPause = 0.75f;
@@ -721,7 +721,7 @@ void Sim::applyControlSettings(const ControlSettings& cs) {
 
 // ------------------------------------------------------------ aim trainer
 
-void Sim::startAimTrainer() {
+void Sim::startAimTrainer(const AimSettings& as) {
     if (!arena_ || !car_ || !arena_->ball) return;
 
     // The three built-in modes are mutually exclusive.
@@ -744,12 +744,42 @@ void Sim::startAimTrainer() {
     aim_.boardCenter = V3(0, kAimPanelFrontY, kAimBoardCenterZ);
     aim_.boardHalfW = kAimBoardHalfW;
     aim_.boardHalfH = kAimBoardHalfH;
-    aim_.targetHalf = kAimTargetHalf;
-    aim_.ballSpawn = V3(0, kAimBallY, kShellCeilZ - ballR_ - 8.0f);
+    aim_.targetHalf = kAimTargetHalf *
+                      clampf(as.targetSize, kAimTargetSizeMin,
+                             kAimTargetSizeMax) / 100.0f;
+    aim_.ballSpawn = V3(
+        0, kAimBallY,
+        RLConst::BALL_REST_Z +
+            clampf(as.spawnHeight, 0.0f, kAimMaxSpawnHeight));
 
     spawnAimTarget();
     addAimPanelCollision();
     beginAimAttempt(false);
+}
+
+void Sim::applyAimSettings(const AimSettings& as) {
+    if (!aim_.active || !car_ || !arena_ || !arena_->ball) return;
+
+    const float targetHalf = kAimTargetHalf *
+                             clampf(as.targetSize, kAimTargetSizeMin,
+                                    kAimTargetSizeMax) / 100.0f;
+    if (targetHalf != aim_.targetHalf) {
+        aim_.targetHalf = targetHalf;
+        // Keep the current target inside the panel when it grows.
+        const float xMax = std::max(0.0f, kAimBoardHalfW - targetHalf - kAimPad);
+        const float zMin = targetHalf + kAimPad;
+        const float zMax = std::max(zMin, 2.0f * kAimBoardHalfH -
+                                             targetHalf - kAimPad);
+        aim_.targetCenter.x = clampf(aim_.targetCenter.x, -xMax, xMax);
+        aim_.targetCenter.z = clampf(aim_.targetCenter.z, zMin, zMax);
+    }
+
+    const float spawnZ = RLConst::BALL_REST_Z +
+                         clampf(as.spawnHeight, 0.0f, kAimMaxSpawnHeight);
+    if (std::fabs(spawnZ - aim_.ballSpawn.z) > 0.001f) {
+        aim_.ballSpawn.z = spawnZ;
+        if (aim_.phase == 0) beginAimAttempt(false);
+    }
 }
 
 void Sim::stopAimTrainer() {
@@ -763,9 +793,10 @@ void Sim::stopAimTrainer() {
 }
 
 void Sim::spawnAimTarget() {
-    const float xMax = kAimBoardHalfW - kAimTargetHalf - kAimPad;
-    const float zMin = kAimTargetHalf + kAimPad;
-    const float zMax = 2.0f * kAimBoardHalfH - kAimTargetHalf - kAimPad;
+    const float xMax = std::max(0.0f, kAimBoardHalfW - aim_.targetHalf - kAimPad);
+    const float zMin = aim_.targetHalf + kAimPad;
+    const float zMax = std::max(zMin, 2.0f * kAimBoardHalfH -
+                                         aim_.targetHalf - kAimPad);
     std::uniform_real_distribution<float> xr(-xMax, xMax);
     std::uniform_real_distribution<float> zr(zMin, zMax);
 
@@ -890,8 +921,8 @@ void Sim::updateAimTrainer(bool carHitThisTick) {
     if (prevBall_.vel.y > 40.0f && curFront >= kAimPanelFrontY - 6.0f &&
         std::fabs(pX) <= kAimBoardHalfW + R &&
         pZ >= -R && pZ <= 2.0f * kAimBoardHalfH + R) {
-        const bool hit = std::fabs(pX - aim_.targetCenter.x) <= kAimTargetHalf &&
-                         std::fabs(pZ - aim_.targetCenter.z) <= kAimTargetHalf;
+        const bool hit = std::fabs(pX - aim_.targetCenter.x) <= aim_.targetHalf &&
+                         std::fabs(pZ - aim_.targetCenter.z) <= aim_.targetHalf;
         resolveAimShot(hit);
         return;
     }
