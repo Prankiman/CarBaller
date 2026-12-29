@@ -147,7 +147,7 @@ void main() {
             vec3 L = toLight * inversesqrt(distanceSquared);
             float attenuation = 1.0 /
                 (1.0 + distanceSquared * 0.00000025);
-            vec3 radiance = uPointColor[i] * (attenuation * 6.0);
+            vec3 radiance = uPointColor[i] * (attenuation * 5.0);
             direct += cookTorrance(N, V, L, radiance, albedo, metallic,
                                    roughness, uSpecularStrength);
         }
