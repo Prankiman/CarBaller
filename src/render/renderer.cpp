@@ -892,33 +892,27 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     }
 
     // ---------- flip reset indicator (Settings > Camera): a glowing hollow
-    // disc pinned under the car's underside while a *ball* reset is held. It
+    // disc pinned under the car's underside when a *ball* reset is earned. It
     // rides in the car's own frame (so it stays under the wheels when the car
-    // is tilted or inverted), additively blended so it glows, pops in on the
-    // tick the reset lands and settles into a steady glow until the flip is
-    // used or we land. Wall/ceiling resets never get here - see Sim::stepOnce.
-    if (p.showFlipReset && s.flipReset) {
-        // 180 ms entrance animation: expand from a point to the normal
-        // diameter, overshoot slightly, then fade from the flash down to the
-        // steady glow. After 180 ms it stays lit at normal size until the
-        // flip is used or the car lands.
+    // is tilted or inverted), additively blended so it glows, and plays a
+    // one-shot 180 ms flash: expand from a point to full diameter, then pulse
+    // outwards while fading to nothing. It does not persist while the reset
+    // is held. Wall/ceiling resets never get here - see Sim::stepOnce.
+    if (p.showFlipReset && s.flipReset && s.flipResetAge < 0.18f) {
         const float t = clampf(s.flipResetAge / 0.18f, 0.0f, 1.0f);
         float scale = 1.0f;
-        float alpha = 1.0f;
+        float alpha = 1.8f;
         if (t < 0.45f) {
+            // Expand from the centre to full diameter with an ease-out.
             const float u = t / 0.45f;
             const float ease = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
             scale = lerpf(0.02f, 1.0f, ease);
-            alpha = 1.8f;
-        } else if (t < 0.65f) {
-            const float u = (t - 0.45f) / 0.20f;
-            scale = lerpf(1.0f, 1.10f, u);
-            alpha = 1.8f;
         } else {
-            const float u = (t - 0.65f) / 0.35f;
-            const float ease = u * u * (3.0f - 2.0f * u);
-            scale = lerpf(1.10f, 1.0f, ease);
-            alpha = lerpf(1.8f, 1.0f, ease);
+            // Pulse outwards past the full diameter and fade away completely.
+            const float u = (t - 0.45f) / 0.55f;
+            const float pulse = u * (2.0f - u);
+            scale = lerpf(1.0f, 1.35f, pulse);
+            alpha = 1.8f * (1.0f - u) * (1.0f - u);
         }
         // Local -Z points at the wheels, which reach 17uu below the car
         // origin: the thin disc's top face sits 3uu clear of them.

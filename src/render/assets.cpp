@@ -631,8 +631,9 @@ bool buildDetailedFennecWheels(MeshBuilder& front, MeshBuilder& back,
 
 bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
                        int car, bool detailedFennec, bool detailedBall) {
-    const std::filesystem::path localAssets =
-        std::filesystem::path(modelDir) / "local_preservation";
+    const std::filesystem::path modelRoot = std::filesystem::path(modelDir);
+    const std::filesystem::path localAssets = modelRoot / "gameplay_assets";
+    const std::filesystem::path textureDir = modelRoot.parent_path() / "textures";
     {
         MeshBuilder mb;
         buildArenaFloor(mb);
@@ -640,7 +641,7 @@ bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
         loadBmpTexture(arenaFloorTex,
                        (localAssets / "beckwith_field.bmp").string(),
                        /*repeatS=*/false, /*repeatT=*/false);
-        grassNormalTex.loadImage((localAssets / "grass/grass_normal.jpg").string(),
+        grassNormalTex.loadImage((textureDir / "grass_normal.jpg").string(),
                                  /*repeatS=*/true, /*repeatT=*/true);
         grassHeightTex.loadImage((localAssets / "grass/grass_height.png").string(),
                                  /*repeatS=*/true, /*repeatT=*/true);
@@ -782,8 +783,8 @@ bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
         shadowDisc.upload(mb.verts, mb.idx);
     }
     {
-        // Flip reset indicator: a thin hollow disc floating just beneath the
-        // car while a reset is held. Two flat annuli (top + bottom) plus outer
+        // Flip reset indicator: a thin hollow disc that flashes just beneath
+        // the car when a reset is earned. Two flat annuli (top + bottom) plus outer
         // and inner rim walls; the slab is 1/20th of its old 12uu thickness
         // (0.6uu total) so it reads as a flat glowing ring. Every face
         // brightens towards its edges and the whole thing is drawn additively,

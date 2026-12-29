@@ -185,9 +185,8 @@ void Audio::playBallSurface(float gain) {
 void Audio::playJump(float gain) { playOneShot(jump_, kJumpGain * gain, BusJump); }
 void Audio::playFlip(float gain) { playOneShot(flip_, kFlipGain * gain, BusFlip); }
 void Audio::playFlipReset(float gain) {
-    // The UI ping is slightly pitched up for the reset cue (matches the
-    // reference audio mix).
-    playOneShot(flipReset_, kFlipResetGain * gain, BusFlipReset, 1.22f);
+    // Two-peak sci-fi charging cue synthesised at its native pitch.
+    playOneShot(flipReset_, kFlipResetGain * gain, BusFlipReset);
 }
 void Audio::playSupersonic(float gain) {
     playOneShot(supersonic_, kSuperGain * gain, BusSupersonic);

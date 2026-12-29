@@ -307,10 +307,10 @@ void drawCameraTab(CameraSettings& c, bool& changed, bool& entryOpen) {
           "ball goes (Rocket League's ball indicator).");
     check("Flip Reset Indicator", &c.flipResetIndicator, changed,
           "Rocket League's flip reset indicator: a glowing white hollow disc "
-          "that hangs under your car's underside while you are holding a reset "
-          "taken off the BALL (all four wheels planted on it in mid-air). It "
-          "flashes when the reset lands and stays until you use the flip or "
-          "touch the ground. Resets taken off the wall or ceiling never show it.");
+          "that flashes under your car when you earn a reset off the BALL (all "
+          "four wheels planted on it in mid-air). It expands, pulses outwards "
+          "and fades away in ~180 ms. Resets taken off the wall or ceiling "
+          "never show it.");
     check("Mouse Swivel", &c.mouseSwivel, changed,
           "Let the mouse swivel the camera while the settings menu is closed.");
 
