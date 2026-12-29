@@ -2,6 +2,25 @@
 
 #include <cstdio>
 
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_FAILURE_USERMSG
+#include <stb_image.h>
+
+static void applyTextureParams(bool repeatS, bool repeatT, bool mips) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+                    repeatS ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+                    repeatT ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (mips) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                        GL_LINEAR_MIPMAP_LINEAR);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    } else {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    }
+}
+
 static GLuint compileStage(GLenum type, const char* src, const char* name) {
     GLuint s = glCreateShader(type);
     glShaderSource(s, 1, &src, nullptr);
@@ -91,20 +110,54 @@ void GpuMesh::destroy() {
 }
 
 bool Texture2D::create(int w, int h, const uint8_t* rgba, bool repeat, bool mips) {
+    return create(w, h, rgba, repeat, repeat, mips);
+}
+
+bool Texture2D::create(int w, int h, const uint8_t* rgba, bool repeatS,
+                       bool repeatT, bool mips) {
     if (!tex_) glGenTextures(1, &tex_);
     glBindTexture(GL_TEXTURE_2D, tex_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    if (mips) {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glGenerateMipmap(GL_TEXTURE_2D);
-    } else {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    }
+    applyTextureParams(repeatS, repeatT, mips);
     return true;
+}
+
+bool Texture2D::createHdr(int w, int h, const float* rgb, bool repeatS,
+                          bool repeatT, bool mips) {
+    if (!tex_) glGenTextures(1, &tex_);
+    glBindTexture(GL_TEXTURE_2D, tex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, w, h, 0, GL_RGB, GL_FLOAT, rgb);
+    applyTextureParams(repeatS, repeatT, mips);
+    return true;
+}
+
+bool Texture2D::loadImage(const std::string& path, bool repeatS, bool repeatT,
+                          bool mips) {
+    stbi_set_flip_vertically_on_load(0);
+    int w = 0, h = 0, channels = 0;
+    if (stbi_is_hdr(path.c_str())) {
+        float* pixels = stbi_loadf(path.c_str(), &w, &h, &channels, 3);
+        if (!pixels) {
+            std::fprintf(stderr, "[gl] failed to load image %s: %s\n",
+                         path.c_str(), stbi_failure_reason());
+            return false;
+        }
+        const bool ok = createHdr(w, h, pixels, repeatS, repeatT, mips);
+        stbi_image_free(pixels);
+        return ok;
+    }
+
+    stbi_uc* pixels = stbi_load(path.c_str(), &w, &h, &channels, 4);
+    if (!pixels) {
+        std::fprintf(stderr, "[gl] failed to load image %s: %s\n",
+                     path.c_str(), stbi_failure_reason());
+        return false;
+    }
+    const bool ok = create(w, h, pixels, repeatS, repeatT, mips);
+    stbi_image_free(pixels);
+    return ok;
 }
 
 void Texture2D::bind(int unit) const {

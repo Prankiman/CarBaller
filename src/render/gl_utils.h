@@ -48,6 +48,12 @@ class Texture2D {
 public:
     // RGBA8 data, bottom-up or top-down handled by caller (we set UNPACK_FLIP off)
     bool create(int w, int h, const uint8_t* rgba, bool repeat = true, bool mips = true);
+    bool create(int w, int h, const uint8_t* rgba, bool repeatS, bool repeatT,
+                bool mips);
+    bool createHdr(int w, int h, const float* rgb, bool repeatS = false,
+                   bool repeatT = false, bool mips = true);
+    bool loadImage(const std::string& path, bool repeatS = false,
+                   bool repeatT = false, bool mips = true);
     void bind(int unit) const;
     void destroy();
     bool valid() const { return tex_ != 0; }
