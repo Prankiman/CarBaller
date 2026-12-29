@@ -34,12 +34,12 @@ void ParticleSystem::spawnContactSparks(const V3& pos, float strength, int quali
         V3 dir(std::cos(th), std::sin(th), z);
         dir = dir.norm();
         p.pos = pos + dir * frand(0, 5);
-        p.vel = dir * frand(260, 900) * speedScale;
+        p.vel = dir * frand(340, 1150) * speedScale;
         p.dir = dir;
         p.life = p.maxLife = frand(0.16f, 0.42f);
-        p.size0 = frand(2.4f, 4.8f);
-        p.size1 = frand(0.6f, 1.2f);
-        p.length = frand(12, 28);
+        p.size0 = frand(2.0f, 3.9f);
+        p.size1 = frand(0.5f, 1.0f);
+        p.length = frand(10, 24);
         p.drag = 1.8f;
         p.grav = -1600;
         ps_.push_back(p);
