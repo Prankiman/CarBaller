@@ -19,11 +19,8 @@ uniform int uImprovedLighting;
 uniform sampler2D uHeightMap;
 uniform sampler2D uNormalMap;
 uniform float uDisplacementScale;
-uniform vec3 uPointPos[5];
-uniform vec3 uPointColor[5];
 out vec3 vWorld;
 out vec3 vNrm;
-out vec3 vPointDiffuse;
 out vec2 vUV;
 out vec4 vCol;
 void main() {
@@ -35,26 +32,6 @@ void main() {
     vec4 w = uModel * vec4(localPos, 1.0);
     vWorld = w.xyz;
     vNrm = mat3(uModel) * aNrm;
-    vPointDiffuse = vec3(0);
-    if (uImprovedLighting != 0) {
-        // Evaluate broad point lighting per vertex; fragments only sample maps.
-        vec3 N = normalize(vNrm);
-        if (uGrassSurface != 0) {
-            vec3 grassNormal =
-                textureLod(uNormalMap, aUV * 64.0, 0.0).xyz * 2.0 - 1.0;
-            grassNormal.xy *= 0.55;
-            N = normalize(grassNormal);
-        }
-        for (int i = 0; i < 5; ++i) {
-            vec3 toLight = uPointPos[i] - w.xyz;
-            float distanceSquared = max(dot(toLight, toLight), 1.0);
-            vec3 L = toLight * inversesqrt(distanceSquared);
-            float attenuation = 1.0 /
-                (1.0 + distanceSquared * 0.00000025);
-            vPointDiffuse += uPointColor[i] *
-                max(dot(N, L), 0.0) * attenuation * 3.0;
-        }
-    }
     vUV = aUV;
     vCol = aCol;
     gl_Position = uProj * uView * w;
@@ -64,7 +41,6 @@ void main() {
 const char* LIT_FS = R"(#version 330 core
 in vec3 vWorld;
 in vec3 vNrm;
-in vec3 vPointDiffuse;
 in vec2 vUV;
 in vec4 vCol;
 uniform int uMode;      // 0 = arena (world grid), 1 = textured, 2 = plain
@@ -158,43 +134,43 @@ void main() {
         albedo = mix(albedo, albedo * 1.35, line2 * 0.22);
     }
 
-    vec3 V = normalize(uCameraPos - vWorld);
-    float metallic = clamp(uMetallic, 0.0, 1.0);
-    float roughness = clamp(uRoughness, 0.045, 1.0);
-    vec3 direct = vec3(0.0);
+    vec3 hemi = mix(vec3(0.70, 0.74, 0.84), vec3(1.05), N.z * 0.5 + 0.5);
+    vec3 lit;
     if (uImprovedLighting != 0) {
+        vec3 V = normalize(uCameraPos - vWorld);
+        float metallic = clamp(uMetallic, 0.0, 1.0);
+        float roughness = clamp(uRoughness, 0.045, 1.0);
+        vec3 direct = vec3(0.0);
         for (int i = 0; i < 5; ++i) {
             vec3 toLight = uPointPos[i] - vWorld;
             float distanceSquared = max(dot(toLight, toLight), 1.0);
             vec3 L = toLight * inversesqrt(distanceSquared);
             float attenuation = 1.0 /
                 (1.0 + distanceSquared * 0.00000025);
-            vec3 radiance = uPointColor[i] * (attenuation * 3.0);
+            vec3 radiance = uPointColor[i] * (attenuation * 6.0);
             direct += cookTorrance(N, V, L, radiance, albedo, metallic,
                                    roughness, uSpecularStrength);
         }
+
+        vec3 F0 = mix(vec3(0.04), albedo, metallic);
+        vec3 Fenv = fresnelSchlickRoughness(max(dot(N, V), 0.0), F0, roughness);
+        vec3 kdAmbient = (vec3(1.0) - Fenv) * (1.0 - metallic);
+        vec3 ambient = kdAmbient * albedo * hemi * 0.035;
+
+        vec3 reflected = reflect(-V, N);
+        vec2 envUv = vec2(atan(reflected.y, reflected.x) / 6.2831853 + 0.5,
+                          acos(clamp(reflected.z, -1.0, 1.0)) / 3.1415927);
+        vec3 envReflection =
+            textureLod(uReflectionMap, envUv, roughness * 6.0).rgb;
+        vec3 specularIBL = envReflection * Fenv * uReflectionStrength;
+
+        lit = ambient + direct + specularIBL;
     } else {
-        vec3 L = normalize(-uLightDir);
-        vec3 radiance = vec3(1.0, 0.97, 0.90) * 0.95;
-        direct = cookTorrance(N, V, L, radiance, albedo, metallic,
-                              roughness, uSpecularStrength);
+        // Low-spec path: simple hemisphere ambient + directional diffuse.
+        lit = albedo *
+            (vec3(0.36) * hemi +
+             vec3(1.0, 0.97, 0.90) * max(dot(N, -uLightDir), 0.0) * 0.95);
     }
-
-    vec3 hemi = mix(vec3(0.70, 0.74, 0.84), vec3(1.05), N.z * 0.5 + 0.5);
-    float ambientScale = uImprovedLighting != 0 ? 0.035 : 0.36;
-    vec3 F0 = mix(vec3(0.04), albedo, metallic);
-    vec3 Fenv = fresnelSchlickRoughness(max(dot(N, V), 0.0), F0, roughness);
-    vec3 kdAmbient = (vec3(1.0) - Fenv) * (1.0 - metallic);
-    vec3 ambient = kdAmbient * albedo * hemi * ambientScale;
-
-    vec3 reflected = reflect(-V, N);
-    vec2 envUv = vec2(atan(reflected.y, reflected.x) / 6.2831853 + 0.5,
-                      acos(clamp(reflected.z, -1.0, 1.0)) / 3.1415927);
-    vec3 envReflection =
-        textureLod(uReflectionMap, envUv, roughness * 6.0).rgb;
-    vec3 specularIBL = envReflection * Fenv * uReflectionStrength;
-
-    vec3 lit = ambient + direct + specularIBL;
     frag = vec4(pow(max(lit, vec3(0)), vec3(1.0/2.2)), vCol.a * uAlpha);
 }
 )";
@@ -763,10 +739,10 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     const bool grassMapsActive = grassTextureActive &&
                                  assets_.grassNormalTex.valid() &&
                                  assets_.grassHeightTex.valid();
-    // The reflection map is used by the PBR BRDF in both lighting modes so car
-    // paint metallic/roughness stays visible even with improved lighting off.
-    if (p.useSkyboxHdri && skyboxTexture_.valid()) skyboxTexture_.bind(4);
-    else reflectionFallback_.bind(4);
+    if (improvedLighting_) {
+        if (p.useSkyboxHdri && skyboxTexture_.valid()) skyboxTexture_.bind(4);
+        else reflectionFallback_.bind(4);
+    }
 
     // ---------- opaque
     if (mapOn) {
