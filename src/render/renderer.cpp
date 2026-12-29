@@ -677,6 +677,12 @@ void Renderer::drawCar(const M4& model, const V3& tint, const CarPaint& finish,
         M4 local = M4::translate(w.pos);
         if (w.front) local = local * M4::rotateAxis(V3(0, 0, 1), steer);
         local = local * M4::rotateAxis(V3(0, 1, 0), spinWheels ? wheelSpin_ / (w.r / avgR) : 0.0f);
+        // The detailed Fennec wheel mesh only carries spokes on its -Y face.
+        // Turn right-side wheels 180 degrees around X so that face points
+        // outward on both sides (a proper rotation, so winding/normals stay
+        // valid). Procedural wheels are symmetric, so this is harmless there.
+        if (w.pos.y > 0.0f)
+            local = local * M4::rotateAxis(V3(1, 0, 0), float(M_PI));
         drawLit(w.front ? assets_.wheelFront : assets_.wheelBack, model * local,
                 2, 1.0f, tint);
     }
