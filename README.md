@@ -59,11 +59,18 @@ game.
   mode that reacts to the directional air-roll you are holding. When all
   rounds are done, a centred summary shows your average accuracy, best score
   and pass count until you restart.
-- **Flip reset indicator** — Rocket League's glowing hollow disc under the
-  car's underside while you're holding a reset taken off the ball: it flashes
-  when your wheels plant mid-air and stays lit until you use the flip or land.
-  Wall and ceiling resets grant the flip but never light it (toggle in
-  Settings → Camera).
+- **Flip reset indicator** — Rocket League's thin glowing hollow disc under
+  the car's underside while you're holding a reset taken off the ball: it pops
+  from a point to its full diameter with a slight overshoot and fade over
+  ~180 ms when your wheels plant mid-air, then stays lit until you use the
+  flip or land. Wall and ceiling resets grant the flip but never light it
+  (toggle in Settings → Camera).
+- **Audio mixer** — every sound and sound interaction has its own level in
+  **Settings → Sound** (menu/UI, boost, engine, ball contact, ball surface
+  impacts, jump, flip, flip reset and supersonic) alongside the master volume.
+- **Visual effects** — toggleable contact sparks that burst from the car-ball
+  contact point and semi-opaque streaks emitted from the car's four corners
+  during a flip/dodge (**Settings → Graphics**).
 - **See-through walls** — walls and ceiling stay glassy like RL, with a Wall
   Opacity slider (invisible → solid).
 - **Training overlays** — **Settings → Tools** adds a hot-pink ball target
@@ -245,11 +252,15 @@ whether the standard DAR hint uses both directions, left only or right only.
   trainer is modeled after; all geometry is procedural or built from publicly
   mirrored collision data, no game models are redistributed.
 - Grass texture maps used for local arena rendering were sourced from
-  [MalikAhed/Rocket-league-clone](https://github.com/MalikAhed/Rocket-league-clone).
+  [MalikAhed/Rocket-league-clone](https://github.com/MalikAhed/Rocket-league-clone);
+  the PBR grass normal map was supplied as
+  `resources/10-grass-cutted-texture-pbr-norm-2144175024.jpg` and replaces the
+  old bumpy normal texture.
 - Sound effects from
   [ItsBranK/RocketLeague-Audio](https://github.com/ItsBranK/RocketLeague-Audio)
-  (The Unlicense): boost, engine, jump/flip, ball impact and menu UI sounds,
-  trimmed and loop-mixed into `assets/sounds/` (exact provenance in its README).
+  (The Unlicense): boost, engine, jump, flip, flip reset, ball impact and menu
+  UI sounds, trimmed and loop-mixed into `assets/sounds/` (exact provenance in
+  its README).
 - [Fennec model][fennec-thing] by Thingiverse user **PsychItsMike**
   (CC BY-NC-SA 4.0), after the original by **Adam Williams** — used for the
   drivable car body (not affiliated with or endorsed by Psyonix).

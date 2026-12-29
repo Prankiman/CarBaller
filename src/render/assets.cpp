@@ -640,7 +640,7 @@ bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
         loadBmpTexture(arenaFloorTex,
                        (localAssets / "beckwith_field.bmp").string(),
                        /*repeatS=*/false, /*repeatT=*/false);
-        grassNormalTex.loadImage((localAssets / "grass/grass_normal.png").string(),
+        grassNormalTex.loadImage((localAssets / "grass/grass_normal.jpg").string(),
                                  /*repeatS=*/true, /*repeatT=*/true);
         grassHeightTex.loadImage((localAssets / "grass/grass_height.png").string(),
                                  /*repeatS=*/true, /*repeatT=*/true);
@@ -782,14 +782,15 @@ bool GameAssets::build(const std::string& meshDir, const std::string& modelDir,
         shadowDisc.upload(mb.verts, mb.idx);
     }
     {
-        // Flip reset indicator: a hollow disc floating just beneath the car
-        // while a reset is held. Two flat annuli (top + bottom) plus outer and
-        // inner rim walls give it real thickness, so it is a slab rather than
-        // a decal. Every face brightens towards its edges and the whole thing
-        // is drawn additively, so it reads as a ring of light with a hole in
-        // the middle (the car straddles the hole).
+        // Flip reset indicator: a thin hollow disc floating just beneath the
+        // car while a reset is held. Two flat annuli (top + bottom) plus outer
+        // and inner rim walls; the slab is 1/20th of its old 12uu thickness
+        // (0.6uu total) so it reads as a flat glowing ring. Every face
+        // brightens towards its edges and the whole thing is drawn additively,
+        // so it reads as a ring of light with a hole in the middle (the car
+        // straddles the hole).
         MeshBuilder mb;
-        constexpr float kHalfT = 6.0f;    // half thickness -> a 12uu slab
+        constexpr float kHalfT = 0.3f;    // half thickness -> a 0.6uu slab
         constexpr float kOut = 72.0f;     // outer radius (just past the nose)
         constexpr float kIn = 38.0f;      // hole radius
         constexpr int kSegs = 96;

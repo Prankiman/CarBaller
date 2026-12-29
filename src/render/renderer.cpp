@@ -898,15 +898,32 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     // tick the reset lands and settles into a steady glow until the flip is
     // used or we land. Wall/ceiling resets never get here - see Sim::stepOnce.
     if (p.showFlipReset && s.flipReset) {
-        const float t = clampf(s.flipResetAge / 0.35f, 0.0f, 1.0f);
-        const float scale = lerpf(1.5f, 1.0f, t);
-        const float alpha = lerpf(1.9f, 1.0f, t);
+        // 180 ms entrance animation: expand from a point to the normal
+        // diameter, overshoot slightly, then fade from the flash down to the
+        // steady glow. After 180 ms it stays lit at normal size until the
+        // flip is used or the car lands.
+        const float t = clampf(s.flipResetAge / 0.18f, 0.0f, 1.0f);
+        float scale = 1.0f;
+        float alpha = 1.0f;
+        if (t < 0.45f) {
+            const float u = t / 0.45f;
+            const float ease = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
+            scale = lerpf(0.02f, 1.0f, ease);
+            alpha = 1.8f;
+        } else if (t < 0.65f) {
+            const float u = (t - 0.45f) / 0.20f;
+            scale = lerpf(1.0f, 1.10f, u);
+            alpha = 1.8f;
+        } else {
+            const float u = (t - 0.65f) / 0.35f;
+            const float ease = u * u * (3.0f - 2.0f * u);
+            scale = lerpf(1.10f, 1.0f, ease);
+            alpha = lerpf(1.8f, 1.0f, ease);
+        }
         // Local -Z points at the wheels, which reach 17uu below the car
-        // origin: -26 parks the 12uu slab's top face 3uu clear of them, so it
-        // reads as the car's glowing underside rather than something the car
-        // sits on.
+        // origin: the thin disc's top face sits 3uu clear of them.
         M4 model = M4::fromFrame(s.carF, s.carR, s.carU, s.carPos) *
-                   M4::translate(V3(0, 0, -26.0f)) *
+                   M4::translate(V3(0, 0, -20.3f)) *
                    M4::scale(V3(scale, scale, 1));
         drawUnlit(assets_.flipDisc, model, alpha, /*additive=*/true);
     }
@@ -926,7 +943,7 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
         glDisable(GL_POLYGON_OFFSET_FILL);
     }
 
-    // ---------- particles (additive billboards)
+    // ---------- particles: additive glows/sparks, then alpha-blended streaks
     if (ps.count() > 0) {
         V3 d = (cam.target - cam.eye).norm();
         V3 right = headingRight(d);
@@ -937,15 +954,18 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
 
         static std::vector<Vertex> pv;
         static std::vector<uint32_t> pi;
-        pv.clear();
-        pi.clear();
-        ps.buildQuads(right, up, pv, pi);
-        if (!pv.empty()) {
+        for (int pass = 0; pass < 2; ++pass) {
+            const bool translucent = pass == 1;
+            pv.clear();
+            pi.clear();
+            ps.buildQuads(right, up, pv, pi, translucent);
+            if (pv.empty()) continue;
             particleMesh_.upload(pv, pi, /*dynamic=*/true);
             unlit_.setMat4("uModel", M4::identity().m);
             unlit_.setFloat("uAlphaMul", 1.0f);
-            unlit_.setInt("uTextured", 2);  // analytic radial disc
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE);  // additive glow
+            unlit_.setInt("uTextured", 2);  // analytic soft ellipse/disc
+            glBlendFunc(GL_SRC_ALPHA,
+                        translucent ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
             particleMesh_.draw();
         }
     }

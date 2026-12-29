@@ -785,6 +785,14 @@ void drawGraphicsTab(GraphicsSettings& g, bool& changed, bool& entryOpen) {
     comboIndex("Particle Quality", &g.particleQuality, 3, kParticles, changed,
                "Density of boost, impact and supersonic particles.");
 
+    ImGui::SeparatorText("Visual Effects");
+    check("Contact Sparks", &g.contactSparks, changed,
+          "Explode bright sparks outward from the contact point whenever the "
+          "ball touches the car.");
+    check("Flip Corner Streaks", &g.flipStreaks, changed,
+          "Emit short semi-opaque streaks from the car's four corners while "
+          "the car is flipping.");
+
     static const char* kMsaa[] = {"Off", "4x", "8x"};
     int msaaIdx = (g.msaa == 4) ? 1 : (g.msaa == 8) ? 2 : 0;
     comboIndex("MSAA", &msaaIdx, 3, kMsaa, changed,
@@ -911,26 +919,51 @@ void drawBindingsTab(Settings& settings, InputSystem& input, bool& changed) {
 }
 
 void drawSoundTab(SoundSettings& s, bool& changed, bool& entryOpen) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Volume");
-    ImGui::SameLine();
-    ImGui::PushItemWidth(-FLT_MIN);
-    float pct = s.volume * 100.0f;
-    if (ImGui::SliderFloat("##Volume", &pct, 0.0f, 100.0f, "%.0f%%",
-                           ImGuiSliderFlags_AlwaysClamp)) {
-        s.volume = pct / 100.0f;
-        changed = true;
-    }
-    if (typedValuePopup("##Volume", &pct, 0.0f, 100.0f, entryOpen)) {
-        s.volume = pct / 100.0f;
-        changed = true;
-    }
-    ImGui::PopItemWidth();
-    ImGui::SetItemTooltip(
-        "Master volume for all sound effects (menu, boost, engine, jumps, "
-        "ball impacts). Right-click the slider to type the value in.");
+    auto volumeRow = [&](const char* label, float* v, const char* tip) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine();
+        ImGui::PushItemWidth(-FLT_MIN);
+        const std::string id = std::string("##Sound") + label;
+        float pct = *v * 100.0f;
+        if (ImGui::SliderFloat(id.c_str(), &pct, 0.0f, 100.0f, "%.0f%%",
+                               ImGuiSliderFlags_AlwaysClamp)) {
+            *v = pct / 100.0f;
+            changed = true;
+        }
+        if (typedValuePopup(id.c_str(), &pct, 0.0f, 100.0f, entryOpen)) {
+            *v = pct / 100.0f;
+            changed = true;
+        }
+        ImGui::PopItemWidth();
+        if (tip)
+            ImGui::SetItemTooltip("%s\n\nRight-click the slider to type the value in.",
+                                  tip);
+    };
+
+    ImGui::SeparatorText("Master");
+    volumeRow("Master Volume", &s.volume,
+              "Master volume applied to the final mix of every sound effect.");
+
+    ImGui::SeparatorText("Mixer");
+    volumeRow("Menu & UI", &s.menu,
+              "Menu open/close beeps and settings click blips.");
+    volumeRow("Boost", &s.boost, "The persistent boost flame loop.");
+    volumeRow("Engine", &s.engine, "The persistent engine hum loop.");
+    volumeRow("Ball Contact", &s.ballHit,
+              "Thuds when the car touches the ball.");
+    volumeRow("Ball Surface", &s.ballSurface,
+              "Thuds when the ball hits the floor, walls or ceiling.");
+    volumeRow("Jump", &s.jump, "Ground jumps and double jumps.");
+    volumeRow("Flip", &s.flip, "Flip / dodge whooshes.");
+    volumeRow("Flip Reset", &s.flipReset,
+              "The ping played when a flip reset is earned off the ball.");
+    volumeRow("Supersonic", &s.supersonic,
+              "The whoosh played on reaching maximum car speed.");
+
     ImGui::TextDisabled(
-        "Sounds: menu clicks, boost, engine hum, jumps/flips and ball hits.");
+        "Every sound and sound interaction has its own mixer level above. "
+        "Right-click a slider to type an exact percentage.");
 }
 
 void drawResetTab(Settings& settings, InputSystem& input, bool& changed) {

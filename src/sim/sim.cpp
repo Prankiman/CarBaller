@@ -254,6 +254,7 @@ void Sim::stepOnce() {
     if (flipResetObtained) {
         flipResetHeld_ = true;
         flipResetAge_ = 0;
+        if (onCarFlipReset) onCarFlipReset();
     } else if (flipResetHeld_) {
         const bool backOnFloor = curCar_.isOnGround && curCar_.pos.z <= kFloorClearanceZ;
         const bool flipUsed = curCar_.hasFlipped || curCar_.hasDoubleJumped;

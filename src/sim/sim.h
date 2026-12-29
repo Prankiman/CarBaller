@@ -259,6 +259,10 @@ public:
     std::function<void()> onCarJump;
     std::function<void()> onCarFlip;
 
+    // Called the tick a flip reset is earned off the ball (wheels planted
+    // mid-air on the ball), the same edge that starts the indicator animation.
+    std::function<void()> onCarFlipReset;
+
     // Called the tick the car crosses into supersonic (rising edge only, so
     // the sound plays once per burst rather than every tick at speed).
     std::function<void()> onCarSupersonic;

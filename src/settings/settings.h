@@ -140,12 +140,24 @@ struct GraphicsSettings {
     bool showHitboxes = false;     // outline the car/ball physics hitboxes
     bool improvedLighting = false; // five-point arena lighting + reflections
     bool grassTexture = false;     // field texture, normal and height maps
+    bool contactSparks = true;     // sparks burst from the car-ball contact point
+    bool flipStreaks = true;       // semi-opaque corner trails during a flip/dodge
     bool useSkyboxHdri = false;    // draw the selected panorama behind the arena
     std::string skyboxHdriPath;    // equirectangular image (HDR or LDR)
 };
 
 struct SoundSettings {
     float volume = 0.7f;        // 0..1 master SFX volume
+    // Per-effect mixer levels (0..1), multiplied into each sound's base gain.
+    float menu = 1.0f;          // menu clicks / UI blips
+    float boost = 1.0f;         // boost flame loop
+    float engine = 1.0f;        // engine hum loop
+    float ballHit = 1.0f;       // car-vs-ball contact thuds
+    float ballSurface = 1.0f;   // ball-vs-floor/wall/ceiling thuds
+    float jump = 1.0f;          // ground/double jumps
+    float flip = 1.0f;          // flips / dodges
+    float flipReset = 1.0f;     // flip-reset earned ping
+    float supersonic = 1.0f;    // max-velocity whoosh
 };
 
 // TKO-style car-control trainer: the car hangs in mid-air while ghost cars fly

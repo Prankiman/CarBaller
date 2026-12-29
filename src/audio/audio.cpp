@@ -5,19 +5,28 @@
 #include <cstdio>
 #include <cstring>
 
-// Per-sound mix gains, tuned by ear against the source levels (boost and
-// motor are continuous loops, thud/jump/supersonic/menu are one-shots).
+// Per-sound base mix gains, tuned by ear against the source levels (boost and
+// motor are continuous loops, the rest are one-shots). Settings > Sound adds a
+// per-effect 0..1 mixer multiplier on top of these.
 static constexpr float kBoostGain = 0.45f;
 static constexpr float kMotorGain = 0.30f;
 static constexpr float kMenuGain = 0.70f;
 static constexpr float kThudGain = 0.80f;
 static constexpr float kJumpGain = 0.60f;
+static constexpr float kFlipGain = 0.60f;
+static constexpr float kFlipResetGain = 0.55f;
 static constexpr float kSuperGain = 0.55f;
 
 // Per-sample gain chase: ~26 ms time constant at 48 kHz. Loops fade in and
 // out without clicks; one-shots start AT their target, so this never moves
 // them and the attack of a hit stays intact.
 static constexpr float kGainChase = 0.0008f;
+
+static float clampUnit(float v) {
+    if (v < 0.0f) return 0.0f;
+    if (v > 1.0f) return 1.0f;
+    return v;
+}
 
 bool Audio::init(const std::string& soundDir) {
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
@@ -32,6 +41,8 @@ bool Audio::init(const std::string& soundDir) {
     if (!load(thud_, soundDir + "/thud.wav")) ok = false;
     if (!load(menu_, soundDir + "/menu.wav")) ok = false;
     if (!load(jump_, soundDir + "/jump.wav")) ok = false;
+    if (!load(flip_, soundDir + "/flip.wav")) ok = false;
+    if (!load(flipReset_, soundDir + "/flip_reset.wav")) ok = false;
     if (!load(supersonic_, soundDir + "/supersonic.wav")) ok = false;
     (void)ok;   // misses are already logged; whatever loaded still plays
 
@@ -107,10 +118,22 @@ bool Audio::load(Sound& out, const std::string& path) {
 }
 
 void Audio::setMasterVolume(float v) {
-    if (v < 0.0f) v = 0.0f;
-    if (v > 1.0f) v = 1.0f;
     lock();
-    master_ = v;
+    master_ = clampUnit(v);
+    unlock();
+}
+
+void Audio::setVolumes(const SoundSettings& s) {
+    lock();
+    menuVol_ = clampUnit(s.menu);
+    boostVol_ = clampUnit(s.boost);
+    engineVol_ = clampUnit(s.engine);
+    ballHitVol_ = clampUnit(s.ballHit);
+    ballSurfaceVol_ = clampUnit(s.ballSurface);
+    jumpVol_ = clampUnit(s.jump);
+    flipVol_ = clampUnit(s.flip);
+    flipResetVol_ = clampUnit(s.flipReset);
+    supersonicVol_ = clampUnit(s.supersonic);
     unlock();
 }
 
@@ -125,7 +148,7 @@ void Audio::setBoostLoop(bool active) {
             v.step = 1;
             v.cur = 0;             // fade in via the chase
         }
-        v.target = kBoostGain;
+        v.target = kBoostGain * boostVol_;
         v.active = true;
     } else {
         v.target = 0;              // fade out; the callback retires the voice
@@ -146,7 +169,7 @@ void Audio::setMotorLoop(bool active, float speed01) {
             v.loop = true;
             v.cur = 0;
         }
-        v.target = kMotorGain;
+        v.target = kMotorGain * engineVol_;
         v.active = true;
     } else {
         v.target = 0;
@@ -154,16 +177,42 @@ void Audio::setMotorLoop(bool active, float speed01) {
     unlock();
 }
 
-void Audio::playMenu(float gain) { playOneShot(menu_, kMenuGain * gain); }
-void Audio::playThud(float gain) { playOneShot(thud_, kThudGain * gain); }
-void Audio::playJump(float gain) { playOneShot(jump_, kJumpGain * gain); }
+void Audio::playMenu(float gain) { playOneShot(menu_, kMenuGain * gain, BusMenu); }
+void Audio::playBallHit(float gain) { playOneShot(thud_, kThudGain * gain, BusBallHit); }
+void Audio::playBallSurface(float gain) {
+    playOneShot(thud_, kThudGain * gain, BusBallSurface);
+}
+void Audio::playJump(float gain) { playOneShot(jump_, kJumpGain * gain, BusJump); }
+void Audio::playFlip(float gain) { playOneShot(flip_, kFlipGain * gain, BusFlip); }
+void Audio::playFlipReset(float gain) {
+    // The UI ping is slightly pitched up for the reset cue (matches the
+    // reference audio mix).
+    playOneShot(flipReset_, kFlipResetGain * gain, BusFlipReset, 1.22f);
+}
 void Audio::playSupersonic(float gain) {
-    playOneShot(supersonic_, kSuperGain * gain);
+    playOneShot(supersonic_, kSuperGain * gain, BusSupersonic);
 }
 
-void Audio::playOneShot(const Sound& s, float gain) {
+void Audio::playOneShot(const Sound& s, float gain, Bus bus, float rate) {
     if (!dev_ || s.frames <= 0 || gain <= 0.0f) return;
     lock();
+    float busVol = 1.0f;
+    switch (bus) {
+        case BusMenu: busVol = menuVol_; break;
+        case BusBoost: busVol = boostVol_; break;
+        case BusEngine: busVol = engineVol_; break;
+        case BusBallHit: busVol = ballHitVol_; break;
+        case BusBallSurface: busVol = ballSurfaceVol_; break;
+        case BusJump: busVol = jumpVol_; break;
+        case BusFlip: busVol = flipVol_; break;
+        case BusFlipReset: busVol = flipResetVol_; break;
+        case BusSupersonic: busVol = supersonicVol_; break;
+    }
+    gain *= busVol;
+    if (gain <= 0.0f) {
+        unlock();
+        return;
+    }
     int slot = -1;
     for (int i = kLoopVoices; i < kVoices; ++i) {
         if (!voices_[i].active) { slot = i; break; }
@@ -175,7 +224,7 @@ void Audio::playOneShot(const Sound& s, float gain) {
     Voice& v = voices_[slot];
     v.snd = &s;
     v.pos = 0;
-    v.step = 1;
+    v.step = rate;
     v.cur = v.target = gain;   // no fade - one-shots keep their attack
     v.loop = false;
     v.active = true;

@@ -88,8 +88,9 @@ struct App {
     bool activeDetailedFennec = true;
     bool activeDetailedBall = true;
 
-    // boost particle accumulator
+    // boost / flip-streak particle accumulators
     float boostAccum = 0;
+    float streakAccum = 0;
 
     // wall-clock seconds (for debouncing hit feedback)
     double nowSec = 0;
@@ -350,6 +351,7 @@ int runApp(int argc, char** argv) {
     // failure - no device, missing files - degrades to silent no-ops.
     a.audio.init(findSoundDir());
     a.audio.setMasterVolume(a.settings.sound.volume);
+    a.audio.setVolumes(a.settings.sound);
 
     // ---- sim
     std::string meshDir = findMeshDir();
@@ -404,9 +406,10 @@ int runApp(int argc, char** argv) {
         const bool fresh = a.lastHitFx < 0 || (a.nowSec - a.lastHitFx) >= 0.1;
         if (!fresh || ev.strength < 300.0f) return;
         a.lastHitFx = a.nowSec;
-        a.audio.playThud(clampf(ev.strength / 3500.0f, 0.35f, 1.0f));
+        a.audio.playBallHit(clampf(ev.strength / 3500.0f, 0.35f, 1.0f));
         int q = a.settings.gfx.particleQuality;
-        a.particles.spawnImpact(ev.pos, ev.strength, q);
+        if (a.settings.gfx.contactSparks)
+            a.particles.spawnContactSparks(ev.pos, ev.strength, q);
         if (a.settings.cam.shake)
             a.cam.kickShake(clampf(ev.strength / 6000.0f, 0.05f, 0.9f));
         if (a.settings.ctrl.vibration) {
@@ -418,14 +421,15 @@ int runApp(int argc, char** argv) {
     // ---- ball vs arena shell thud (floor/walls/ceiling); the sim skips
     // car hits, those keep their own sparkle/rumble feedback above.
     a.sim.onBallSurfaceHit = [&a](const BallSurfaceHitEvent& ev) {
-        a.audio.playThud(clampf(ev.strength / 2500.0f, 0.25f, 1.0f));
+        a.audio.playBallSurface(clampf(ev.strength / 2500.0f, 0.25f, 1.0f));
     };
 
     // ---- jump / flip one-shots; the sim fires these on the exact tick the
     // jump or dodge starts (ground jump, double jump and flip are all edges
     // of RocketSim's jump state, flips hit a touch harder).
     a.sim.onCarJump = [&a]() { a.audio.playJump(0.85f); };
-    a.sim.onCarFlip = [&a]() { a.audio.playJump(1.0f); };
+    a.sim.onCarFlip = [&a]() { a.audio.playFlip(1.0f); };
+    a.sim.onCarFlipReset = [&a]() { a.audio.playFlipReset(1.0f); };
 
     // ---- supersonic: one-shot on the tick the car first crosses max
     // velocity (RocketSim's isSupersonic rising edge, not a per-frame check,
@@ -931,6 +935,19 @@ int runApp(int argc, char** argv) {
 
         // particles
         a.particles.update(gdt);
+        if (!a.menuOpen && a.settings.gfx.flipStreaks && snap.flipping) {
+            const int q = a.settings.gfx.particleQuality;
+            const float rate = q == 0 ? 42.0f : q == 1 ? 65.0f : 90.0f;
+            a.streakAccum += rate * gdt;
+            while (a.streakAccum >= 1.0f) {
+                a.streakAccum -= 1.0f;
+                a.particles.spawnFlipStreaks(snap.carPos, snap.carF,
+                                              snap.carR, snap.carU,
+                                              snap.carVel, snap.carAngVel);
+            }
+        } else {
+            a.streakAccum = 0;
+        }
         if (!a.menuOpen && snap.boosting) {
             float rate = a.settings.gfx.particleQuality == 0 ? 220.0f
                         : a.settings.gfx.particleQuality == 1 ? 380.0f
@@ -1106,6 +1123,7 @@ int runApp(int argc, char** argv) {
                 a.sim.applyFreeplaySettings(a.settings.freeplay);
                 applyGraphics(a);
                 a.audio.setMasterVolume(a.settings.sound.volume);
+                a.audio.setVolumes(a.settings.sound);
 
                 // Car Body switch: respawn the sim on the new hitbox and
                 // rebuild the car/ball meshes to match.

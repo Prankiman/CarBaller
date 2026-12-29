@@ -164,11 +164,22 @@ bool Settings::save(const std::string& path) const {
         {"wallOpacity", gfx.wallOpacity}, {"showHitboxes", gfx.showHitboxes},
         {"improvedLighting", gfx.improvedLighting},
         {"grassTexture", gfx.grassTexture},
+        {"contactSparks", gfx.contactSparks},
+        {"flipStreaks", gfx.flipStreaks},
         {"useSkyboxHdri", gfx.useSkyboxHdri},
         {"skyboxHdriPath", gfx.skyboxHdriPath},
     };
     j["sound"] = {
         {"volume", sound.volume},
+        {"menu", sound.menu},
+        {"boost", sound.boost},
+        {"engine", sound.engine},
+        {"ballHit", sound.ballHit},
+        {"ballSurface", sound.ballSurface},
+        {"jump", sound.jump},
+        {"flip", sound.flip},
+        {"flipReset", sound.flipReset},
+        {"supersonic", sound.supersonic},
     };
     j["misc"] = {
         {"stickOverlay", misc.stickOverlay},
@@ -285,14 +296,23 @@ bool Settings::load(const std::string& path) {
         gfx.showHitboxes = c.value("showHitboxes", gfx.showHitboxes);
         gfx.improvedLighting = c.value("improvedLighting", gfx.improvedLighting);
         gfx.grassTexture = c.value("grassTexture", gfx.grassTexture);
+        gfx.contactSparks = c.value("contactSparks", gfx.contactSparks);
+        gfx.flipStreaks = c.value("flipStreaks", gfx.flipStreaks);
         gfx.useSkyboxHdri = c.value("useSkyboxHdri", gfx.useSkyboxHdri);
         gfx.skyboxHdriPath = c.value("skyboxHdriPath", gfx.skyboxHdriPath);
     }
     if (j.contains("sound")) {
         auto& c = j["sound"];
         sound.volume = c.value("volume", sound.volume);
-        if (sound.volume < 0.0f) sound.volume = 0.0f;
-        if (sound.volume > 1.0f) sound.volume = 1.0f;
+        sound.menu = c.value("menu", sound.menu);
+        sound.boost = c.value("boost", sound.boost);
+        sound.engine = c.value("engine", sound.engine);
+        sound.ballHit = c.value("ballHit", sound.ballHit);
+        sound.ballSurface = c.value("ballSurface", sound.ballSurface);
+        sound.jump = c.value("jump", sound.jump);
+        sound.flip = c.value("flip", sound.flip);
+        sound.flipReset = c.value("flipReset", sound.flipReset);
+        sound.supersonic = c.value("supersonic", sound.supersonic);
     }
     if (j.contains("misc")) {
         auto& c = j["misc"];
@@ -381,6 +401,16 @@ bool Settings::load(const std::string& path) {
         clampf(aim.targetSize, kAimTargetSizeMin, kAimTargetSizeMax);
     aim.spawnHeight = clampf(aim.spawnHeight, 0.0f, kAimMaxSpawnHeight);
     gfx.wallOpacity = clampf(gfx.wallOpacity, 0.0f, 1.0f);
+    sound.volume = clampf(sound.volume, 0.0f, 1.0f);
+    sound.menu = clampf(sound.menu, 0.0f, 1.0f);
+    sound.boost = clampf(sound.boost, 0.0f, 1.0f);
+    sound.engine = clampf(sound.engine, 0.0f, 1.0f);
+    sound.ballHit = clampf(sound.ballHit, 0.0f, 1.0f);
+    sound.ballSurface = clampf(sound.ballSurface, 0.0f, 1.0f);
+    sound.jump = clampf(sound.jump, 0.0f, 1.0f);
+    sound.flip = clampf(sound.flip, 0.0f, 1.0f);
+    sound.flipReset = clampf(sound.flipReset, 0.0f, 1.0f);
+    sound.supersonic = clampf(sound.supersonic, 0.0f, 1.0f);
     carControl.rounds = std::max(1, std::min(50, carControl.rounds));
     carControl.approachSpeed = clampf(carControl.approachSpeed, 400.0f, 6000.0f);
     carControl.minPassScore = clampf(carControl.minPassScore, 0.0f, 100.0f);
