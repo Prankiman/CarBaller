@@ -2,8 +2,8 @@
 
 Sources: [ItsBranK/RocketLeague-Audio](https://github.com/ItsBranK/RocketLeague-Audio)
 (Rocket League audio dump, upstream license in LICENSE.upstream — The Unlicense, public domain),
-except `flip_reset.wav` which is an original two-peak sci-fi charging cue synthesised
-for this project (no upstream source).
+except `flip_reset.wav`, a custom two-peak cue supplied for this project
+(no upstream source).
 
 All outputs are PCM s16le WAV at the source's native rate/channels (48 kHz).
 
@@ -14,7 +14,7 @@ All outputs are PCM s16le WAV at the source's native rate/channels (48 kHz).
 | thud.wav | Uncategorized/SFX_Impacts/SFX_Impacts_0722.ogg | decoded to 48 kHz stereo, 70 ms fade-out (from 0.47 s), peak-normalized to 0.95 |
 | jump.wav | Uncategorized/SFX_Car_Movements/SFX_Car_Movements_0001.ogg | trimmed to first 0.75 s, 150 ms fade-out (from 0.60 s), mono -> 48 kHz stereo, peak raised +3.45 dB to 0.95 |
 | flip.wav | Uncategorized/SFX_Car_Movements/SFX_Car_Movements_0015.ogg | decoded to 48 kHz stereo, peak-normalized to 0.95 |
-| flip_reset.wav | (synthesised in-house) | 48 kHz stereo, two rising charge peaks (0.02 s and 0.17 s), peak-normalized to 0.95 |
+| flip_reset.wav | (custom cue supplied for this project) | 48 kHz stereo, peak-normalized to 0.95 |
 | supersonic.wav | Uncategorized/SFX_VehicleElements/SFX_VehicleElements_0001.ogg | cropped to first 0.50 s, 100 ms fade-out (from 0.40 s), peak-normalized to 0.95 |
 | menu.wav | UserInterface/SFX_UI_MainMenu/SFX_UI_MainMenu_0032.ogg | trimmed to first 0.10 s, 10 ms fade-out (from 0.09 s) |
 

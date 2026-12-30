@@ -185,7 +185,7 @@ void Audio::playBallSurface(float gain) {
 void Audio::playJump(float gain) { playOneShot(jump_, kJumpGain * gain, BusJump); }
 void Audio::playFlip(float gain) { playOneShot(flip_, kFlipGain * gain, BusFlip); }
 void Audio::playFlipReset(float gain) {
-    // Two-peak sci-fi charging cue synthesised at its native pitch.
+    // Custom two-peak cue; plays at its native pitch.
     playOneShot(flipReset_, kFlipResetGain * gain, BusFlipReset);
 }
 void Audio::playSupersonic(float gain) {
