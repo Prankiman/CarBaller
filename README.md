@@ -108,7 +108,7 @@ game.
   the next one and showing how far away it is.
   Parsing runs on a worker thread, and a failed load always drops you back on
   the default arena with an error toast in the top-right.
-- **Lightweight** — flat-shaded OpenGL 3.3, MSAA & particle quality options,
+- **Lightweight** — flat-shaded OpenGL 3.3, MSAA option,
   no game install required.
 
 ## Build

@@ -31,7 +31,7 @@ public:
     void spawnBoost(const V3& pos, const V3& dirBack, int count);
 
     // Contact sparks exploding from the car-ball contact point.
-    void spawnContactSparks(const V3& pos, float strength, int quality);
+    void spawnContactSparks(const V3& pos, float strength);
 
     // One short streak from each of the car's four corners during a flip,
     // oriented along each corner's instantaneous velocity.

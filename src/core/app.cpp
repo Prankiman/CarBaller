@@ -419,21 +419,20 @@ int runApp(int argc, char** argv) {
         }
         if (!a.settings.gfx.contactSparks) return;
 
-        int q = a.settings.gfx.particleQuality;
         // Corners, sides and the flat roof spark even on lighter touches
         // (dribbling/rolling contact), debounced like the strong-hit burst.
         // The sloped windshield/hood part of the roof never sparks.
         if (ev.roofSlope) return;
         const bool region = ev.corner || ev.side || ev.roof;
         if (strongFx) {
-            a.particles.spawnContactSparks(ev.contact, ev.strength, q);
+            a.particles.spawnContactSparks(ev.contact, ev.strength);
         } else if (region) {
             const bool regionFresh = a.lastRegionSpark < 0 ||
                                      (a.nowSec - a.lastRegionSpark) >= 0.1;
             if (regionFresh) {
                 a.lastRegionSpark = a.nowSec;
                 a.particles.spawnContactSparks(ev.contact,
-                                               std::max(ev.strength, 500.0f), q);
+                                               std::max(ev.strength, 500.0f));
             }
         }
     };
@@ -956,8 +955,7 @@ int runApp(int argc, char** argv) {
         // particles
         a.particles.update(gdt);
         if (!a.menuOpen && a.settings.gfx.flipStreaks && snap.flipping) {
-            const int q = a.settings.gfx.particleQuality;
-            const float rate = q == 0 ? 42.0f : q == 1 ? 65.0f : 90.0f;
+            constexpr float rate = 65.0f;
             a.streakAccum += rate * gdt;
             while (a.streakAccum >= 1.0f) {
                 a.streakAccum -= 1.0f;
@@ -969,9 +967,7 @@ int runApp(int argc, char** argv) {
             a.streakAccum = 0;
         }
         if (!a.menuOpen && snap.boosting) {
-            float rate = a.settings.gfx.particleQuality == 0 ? 220.0f
-                        : a.settings.gfx.particleQuality == 1 ? 380.0f
-                                                              : 560.0f;
+            constexpr float rate = 380.0f;
             a.boostAccum += rate * gdt;
             V3 exhaust = snap.carPos + snap.carF * -44.0f + snap.carU * 16.0f;
             V3 dirBack = snap.carF * -1.0f;

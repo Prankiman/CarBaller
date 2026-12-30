@@ -159,8 +159,7 @@ bool Settings::save(const std::string& path) const {
         {"spawnHeight", aim.spawnHeight},
     };
     j["graphics"] = {
-        {"vsync", gfx.vsync}, {"fpsCap", gfx.fpsCap},
-        {"particleQuality", gfx.particleQuality}, {"msaa", gfx.msaa},
+        {"vsync", gfx.vsync}, {"fpsCap", gfx.fpsCap}, {"msaa", gfx.msaa},
         {"wallOpacity", gfx.wallOpacity}, {"showHitboxes", gfx.showHitboxes},
         {"improvedLighting", gfx.improvedLighting},
         {"grassTexture", gfx.grassTexture},
@@ -290,7 +289,6 @@ bool Settings::load(const std::string& path) {
         auto& c = j["graphics"];
         gfx.vsync = c.value("vsync", gfx.vsync);
         gfx.fpsCap = c.value("fpsCap", gfx.fpsCap);
-        gfx.particleQuality = c.value("particleQuality", gfx.particleQuality);
         gfx.msaa = c.value("msaa", gfx.msaa);
         gfx.wallOpacity = c.value("wallOpacity", gfx.wallOpacity);
         gfx.showHitboxes = c.value("showHitboxes", gfx.showHitboxes);

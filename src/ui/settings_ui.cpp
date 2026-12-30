@@ -781,10 +781,6 @@ void drawGraphicsTab(GraphicsSettings& g, bool& changed, bool& entryOpen) {
                           "Right-click the slider to type the value in.");
     if (g.fpsCap == 0) ImGui::TextDisabled("Unlimited");
 
-    static const char* kParticles[] = {"Low", "Med", "High"};
-    comboIndex("Particle Quality", &g.particleQuality, 3, kParticles, changed,
-               "Density of boost, impact and supersonic particles.");
-
     ImGui::SeparatorText("Visual Effects");
     check("Contact Sparks", &g.contactSparks, changed,
           "Explode bright sparks outward from the contact point whenever the "
@@ -977,7 +973,7 @@ void drawResetTab(Settings& settings, InputSystem& input, bool& changed) {
     }
     ImGui::TextWrapped(
         "Note: this also resets bindings to the default keyboard/mouse + gamepad layout. "
-        "VSync, MSAA and the particle quality are re-applied after closing this menu.");
+        "VSync and MSAA are re-applied after closing this menu.");
 }
 
 } // namespace

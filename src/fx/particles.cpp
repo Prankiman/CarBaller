@@ -22,8 +22,8 @@ void ParticleSystem::spawnBoost(const V3& pos, const V3& dirBack, int count) {
     }
 }
 
-void ParticleSystem::spawnContactSparks(const V3& pos, float strength, int quality) {
-    int n = 10 + quality * 8;
+void ParticleSystem::spawnContactSparks(const V3& pos, float strength) {
+    const int n = 18;
     float speedScale = clampf(strength / 2500.0f, 0.25f, 1.7f);
     for (int i = 0; i < n && ps_.size() < MAX_P; i++) {
         Particle p;
