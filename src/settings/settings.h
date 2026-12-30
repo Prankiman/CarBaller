@@ -139,9 +139,11 @@ struct GraphicsSettings {
     bool showHitboxes = false;     // outline the car/ball physics hitboxes
     bool improvedLighting = false; // five-point arena lighting + reflections
     bool grassTexture = false;     // field texture, normal and height maps
+    bool semiTransparentFloor = false; // draw the floor with wall opacity
     bool contactSparks = true;     // sparks burst from the car-ball contact point
     bool flipStreaks = true;       // semi-opaque corner trails during a flip/dodge
-    bool useSkyboxHdri = false;    // draw the selected panorama behind the arena
+    bool useSkyboxHdri = false;    // enable the selected panorama
+    bool projectHdriOnArena = false; // project it on arena surfaces instead of as skybox
     std::string skyboxHdriPath;    // equirectangular image (HDR or LDR)
 };
 

@@ -1188,14 +1188,43 @@ void SettingsUI::drawArenaGraphicsSection(GraphicsSettings& graphics,
     check("Improved Lighting", &graphics.improvedLighting, changed,
           "Enable five arena point lights with matte materials and subdued "
           "environment reflections on the grass, walls, roof and ball.");
+    const bool grassTextureWasEnabled = graphics.grassTexture;
     check("Grass Texture", &graphics.grassTexture, changed,
           "Apply the field grass texture, normal bump map, and subtle height "
           "displacement to the floor only. Arena walls and outside geometry "
-          "remain unchanged.");
-    check("Use Custom HDRI Skybox", &graphics.useSkyboxHdri, changed,
-          "Use the selected equirectangular image as the skybox behind the arena.");
+          "remain unchanged. Mutually exclusive with Semi-transparent Floor "
+          "and Arena Project.");
+    if (!grassTextureWasEnabled && graphics.grassTexture) {
+        graphics.semiTransparentFloor = false;
+        graphics.projectHdriOnArena = false;
+    }
+    const bool semiTransparentFloorWasEnabled = graphics.semiTransparentFloor;
+    check("Semi-transparent Floor", &graphics.semiTransparentFloor, changed,
+          "Draw the floor with the same opacity as the walls and ceiling, "
+          "controlled by Wall Opacity. Mutually exclusive with Grass Texture "
+          "and Arena Project.");
+    if (!semiTransparentFloorWasEnabled && graphics.semiTransparentFloor) {
+        graphics.grassTexture = false;
+        graphics.projectHdriOnArena = false;
+        changed = true;
+    }
+    check("Use Custom Skybox", &graphics.useSkyboxHdri, changed,
+          "Use the selected equirectangular image as the background. Arena "
+          "Project also projects its floor portion onto the arena floor.");
+    if (graphics.useSkyboxHdri && !graphics.skyboxHdriPath.empty()) {
+        const bool arenaProjectWasEnabled = graphics.projectHdriOnArena;
+        check("Arena Project", &graphics.projectHdriOnArena, changed,
+              "Project the floor portion of the selected HDRI onto the arena "
+              "floor, fully opaque. The skybox remains the background. "
+              "Mutually exclusive with Grass Texture and Semi-transparent Floor.");
+        if (!arenaProjectWasEnabled && graphics.projectHdriOnArena) {
+            graphics.grassTexture = false;
+            graphics.semiTransparentFloor = false;
+            changed = true;
+        }
+    }
 
-    if (ImGui::Button("Choose HDRI Image")) {
+    if (ImGui::Button("Choose Skybox Image")) {
         if (skyboxBrowseDir_.empty()) {
             std::error_code ec;
             if (!graphics.skyboxHdriPath.empty()) {
@@ -1209,10 +1238,10 @@ void SettingsUI::drawArenaGraphicsSection(GraphicsSettings& graphics,
         }
         refreshSkyboxBrowse();
         skyboxPickerOpen_ = true;
-        ImGui::OpenPopup("Choose HDRI Image");
+        ImGui::OpenPopup("Choose Skybox Image");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Clear HDRI")) {
+    if (ImGui::Button("Clear Skybox")) {
         graphics.skyboxHdriPath.clear();
         graphics.useSkyboxHdri = false;
         changed = true;
@@ -1224,7 +1253,7 @@ void SettingsUI::drawArenaGraphicsSection(GraphicsSettings& graphics,
     if (graphics.useSkyboxHdri && graphics.skyboxHdriPath.empty())
         ImGui::TextDisabled("Choose an image to enable the custom skybox.");
 
-    if (!ImGui::BeginPopupModal("Choose HDRI Image", &skyboxPickerOpen_,
+    if (!ImGui::BeginPopupModal("Choose Skybox Image", &skyboxPickerOpen_,
                                 ImGuiWindowFlags_AlwaysAutoResize))
         return;
 

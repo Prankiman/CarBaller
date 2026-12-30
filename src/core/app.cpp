@@ -996,7 +996,9 @@ int runApp(int argc, char** argv) {
         rp.flatArena = a.sim.airDribbleActive();
         rp.improvedLighting = a.settings.gfx.improvedLighting;
         rp.grassTexture = a.settings.gfx.grassTexture;
+        rp.semiTransparentFloor = a.settings.gfx.semiTransparentFloor;
         rp.useSkyboxHdri = a.settings.gfx.useSkyboxHdri;
+        rp.projectHdriOnArena = a.settings.gfx.projectHdriOnArena;
         rp.skyboxHdriPath = a.settings.gfx.skyboxHdriPath;
         rp.carFinish.color = V3(a.settings.freeplay.carFinishColor[0],
                                 a.settings.freeplay.carFinishColor[1],

@@ -44,8 +44,11 @@ in vec3 vNrm;
 in vec2 vUV;
 in vec4 vCol;
 uniform int uMode;      // 0 = arena (world grid), 1 = textured, 2 = plain
-uniform float uAlpha;   // global alpha (see-through walls)
+uniform float uAlpha;   // global alpha (see-through arena surfaces)
 uniform sampler2D uTex;
+uniform sampler2D uArenaProjectionMap;
+uniform int uProjectHdri;
+uniform int uHdriReflection;
 uniform sampler2D uNormalMap;
 uniform sampler2D uReflectionMap;
 uniform int uGrassSurface;
@@ -115,6 +118,27 @@ vec3 cookTorrance(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo,
 void main() {
     vec3 N = normalize(vNrm);
     if (!gl_FrontFacing) N = -N;
+    if (uProjectHdri != 0) {
+        vec3 arenaCenter = vec3(0.0, 0.0, 1022.0);
+        vec3 toArenaCenter = arenaCenter - vWorld;
+        vec3 toCamera = uCameraPos - vWorld;
+        vec3 surfaceNormal = normalize(vNrm);
+        float interiorSide = dot(surfaceNormal, toArenaCenter);
+        float cameraSide = dot(surfaceNormal, toCamera);
+        if (interiorSide * cameraSide > 0.0) {
+            vec3 projectionDir = normalize(vWorld - arenaCenter);
+            projectionDir = vec3(-projectionDir.y, projectionDir.x,
+                                 projectionDir.z);
+            vec2 projectionUv = vec2(
+                atan(projectionDir.y, projectionDir.x) / (2.0 * kPi),
+                acos(clamp(projectionDir.z, -1.0, 1.0)) / kPi);
+            vec3 projected = texture(uArenaProjectionMap, projectionUv).rgb;
+            frag = vec4(pow(max(projected, vec3(0.0)), vec3(1.0 / 2.2)),
+                        1.0);
+            return;
+        }
+    }
+
     vec3 albedo = vCol.rgb * uTint;
     if (uMode == 1) {
         albedo *= texture(uTex, vUV).rgb;
@@ -133,7 +157,6 @@ void main() {
         float line2 = 1.0 - smoothstep(1.0, 3.0, min(f2.x, f2.y));
         albedo = mix(albedo, albedo * 1.35, line2 * 0.22);
     }
-
     vec3 hemi = mix(vec3(0.70, 0.74, 0.84), vec3(1.05), N.z * 0.5 + 0.5);
     vec3 lit;
     if (uImprovedLighting != 0) {
@@ -158,7 +181,11 @@ void main() {
         vec3 ambient = kdAmbient * albedo * hemi * 0.035;
 
         vec3 reflected = reflect(-V, N);
-        vec2 envUv = vec2(atan(reflected.y, reflected.x) / 6.2831853 + 0.5,
+        if (uHdriReflection != 0)
+            reflected = vec3(-reflected.y, reflected.x, reflected.z);
+        float envU = atan(reflected.y, reflected.x) / 6.2831853;
+        if (uHdriReflection == 0) envU += 0.5;
+        vec2 envUv = vec2(envU,
                           acos(clamp(reflected.z, -1.0, 1.0)) / 3.1415927);
         vec3 envReflection =
             textureLod(uReflectionMap, envUv, roughness * 6.0).rgb;
@@ -182,10 +209,12 @@ layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aCol;
 uniform mat4 uModel, uView, uProj;
 out vec2 vUV;
+out vec3 vDirection;
 out vec4 vCol;
 void main() {
     vec4 w = uModel * vec4(aPos, 1.0);
     vUV = aUV;
+    vDirection = aPos;
     vCol = aCol;
     gl_Position = uProj * uView * w;
 }
@@ -193,14 +222,23 @@ void main() {
 
 const char* UNLIT_FS = R"(#version 330 core
 in vec2 vUV;
+in vec3 vDirection;
 in vec4 vCol;
-uniform int uTextured;   // 0 = vertex color, 1 = multiply texture, 2 = radial disc
+uniform int uTextured;   // 0 = vertex color, 1 = UV texture, 2 = radial disc, 3 = skybox
 uniform sampler2D uTex;
 uniform float uAlphaMul;
 out vec4 frag;
 void main() {
     vec4 c = vCol;
     if (uTextured == 1) c *= texture(uTex, vUV);
+    if (uTextured == 3) {
+        vec3 direction = normalize(vDirection);
+        direction = vec3(-direction.y, direction.x, direction.z);
+        vec2 skyboxUv = vec2(
+            atan(direction.y, direction.x) / (2.0 * 3.14159265),
+            acos(clamp(direction.z, -1.0, 1.0)) / 3.14159265);
+        c *= texture(uTex, skyboxUv);
+    }
     if (uTextured == 2) {
         float r = length(vUV - 0.5) * 2.0;
         float a = 1.0 - smoothstep(0.30, 1.0, r);
@@ -286,6 +324,7 @@ bool Renderer::init(const std::string& meshDir, const std::string& modelDir,
     lit_.use();
     lit_.setInt("uHeightMap", 1);
     lit_.setInt("uNormalMap", 2);
+    lit_.setInt("uArenaProjectionMap", 3);
     lit_.setInt("uReflectionMap", 4);
     for (int i = 0; i < kPointLightCount; ++i) {
         char uniform[32];
@@ -571,11 +610,12 @@ void Renderer::drawLit(const GpuMesh& mesh, const M4& model, int mode, float alp
                        const V3& tint, bool grassSurface,
                        bool improvedLightingSurface,
                        LightingMaterial material, float metallicOverride,
-                       float roughnessOverride) {
+                       float roughnessOverride, bool projectHdri) {
     if (!mesh.valid()) return;
     lit_.setMat4("uModel", model.m);
     lit_.setInt("uMode", mode);
     lit_.setInt("uGrassSurface", grassSurface ? 1 : 0);
+    lit_.setInt("uProjectHdri", projectHdri ? 1 : 0);
     lit_.setInt("uImprovedLighting",
                 improvedLightingSurface && improvedLighting_ ? 1 : 0);
     lit_.setFloat("uAlpha", alpha);   // GL defaults to 0 - must set every draw
@@ -665,12 +705,12 @@ void Renderer::drawCar(const M4& model, const V3& tint, const CarPaint& finish,
 }
 
 void Renderer::drawUnlit(const GpuMesh& mesh, const M4& model, float alphaMul,
-                         bool additive, bool textured) {
+                         bool additive, bool textured, bool skybox) {
     if (!mesh.valid()) return;
     glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
     unlit_.setMat4("uModel", model.m);
     unlit_.setFloat("uAlphaMul", alphaMul);
-    unlit_.setInt("uTextured", textured ? 1 : 0);
+    unlit_.setInt("uTextured", skybox ? 3 : textured ? 1 : 0);
     mesh.draw();
 }
 
@@ -706,6 +746,9 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
             skyboxTexture_.loadImage(skyboxImagePath_, /*repeatS=*/true,
                                      /*repeatT=*/false, /*mips=*/true);
     }
+    const bool arenaProject = p.useSkyboxHdri && p.projectHdriOnArena &&
+                              skyboxTexture_.valid();
+    if (arenaProject) skyboxTexture_.bind(3);
     if (p.useSkyboxHdri && skyboxTexture_.valid()) {
         unlit_.use();
         unlit_.setMat4("uView", view_.m);
@@ -714,7 +757,7 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
         skyboxTexture_.bind(0);
         glDisable(GL_DEPTH_TEST);
         glDepthMask(GL_FALSE);
-        drawUnlit(skyboxMesh_, M4::translate(cam.eye), 1.0f, false, true);
+        drawUnlit(skyboxMesh_, M4::translate(cam.eye), 1.0f, false, false, true);
         glDepthMask(GL_TRUE);
         glEnable(GL_DEPTH_TEST);
     }
@@ -726,19 +769,26 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     lit_.setVec3("uTint", 1.0f, 1.0f, 1.0f);
     lit_.setVec3("uCameraPos", cam.eye.x, cam.eye.y, cam.eye.z);
     lit_.setInt("uTex", 0);
+    lit_.setInt("uHdriReflection",
+                p.useSkyboxHdri && skyboxTexture_.valid() ? 1 : 0);
     improvedLighting_ = p.improvedLighting;
 
-    // ---------- walls/ceiling are always see-through (like Rocket League);
-    // only the floor stays fully solid. At opacity 1 the shell is just part
-    // of the opaque pass instead. A loaded map replaces all of that.
+    // ---------- walls/ceiling are see-through (like Rocket League), and the
+    // floor can use that same opacity. At opacity 1 the shell is opaque. A
+    // loaded map replaces all of that.
     const bool mapOn = !mapInst_.empty();
     const bool flat = p.flatArena && !mapOn;
     const bool seeThrough = !mapOn && !flat && p.wallOpacity < 0.999f;
-    const bool grassTextureActive = !mapOn && p.grassTexture &&
+    const bool seeThroughFloor = !mapOn && !flat && p.semiTransparentFloor;
+    const bool grassTextureActive = !mapOn && !p.semiTransparentFloor &&
+                                    p.grassTexture &&
                                     assets_.arenaFloorTex.valid();
     const bool grassMapsActive = grassTextureActive &&
                                  assets_.grassNormalTex.valid() &&
                                  assets_.grassHeightTex.valid();
+    const V3 floorTint = grassTextureActive
+                             ? V3(1, 1, 1)
+                             : V3(0.105f, 0.140f, 0.215f);
     if (improvedLighting_) {
         if (p.useSkyboxHdri && skyboxTexture_.valid()) skyboxTexture_.bind(4);
         else reflectionFallback_.bind(4);
@@ -767,14 +817,16 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
             assets_.grassHeightTex.bind(1);
             assets_.grassNormalTex.bind(2);
         }
-        const V3 floorTint = grassTextureActive
-                                 ? V3(1, 1, 1)
-                                 : V3(0.105f, 0.140f, 0.215f);
-        drawLit(assets_.arenaFloor, floorModel, grassTextureActive ? 1 : 0,
-                1.0f, floorTint, grassMapsActive, true,
+        if (!seeThroughFloor) {
+            const LightingMaterial floorMaterial =
                 grassTextureActive ? LightingMaterial::Grass
-                                   : LightingMaterial::Arena);
-        // Floor stays solid; grass maps affect only the floor surface.
+                                   : LightingMaterial::Arena;
+            drawLit(assets_.arenaFloor, floorModel, grassTextureActive ? 1 : 0,
+                    1.0f, floorTint, grassMapsActive, true,
+                    floorMaterial, -1.0f, -1.0f, arenaProject);
+        }
+        // The shell contains the walls and ceiling; grass maps affect only
+        // the separate floor surface.
         if (!seeThrough && !flat) {
             drawLit(assets_.arenaShell, M4::identity(), 0, 1.0f,
                     V3(1, 1, 1), false, true, LightingMaterial::Arena);
@@ -813,6 +865,13 @@ void Renderer::render(const RLCamera& cam, const RenderParams& p, const Particle
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
+
+    if (seeThroughFloor) {
+        lit_.use();
+        drawLit(assets_.arenaFloor, M4::identity(), 0, p.wallOpacity,
+                floorTint, false, true, LightingMaterial::Arena,
+                -1.0f, -1.0f, arenaProject);
+    }
 
     unlit_.use();
     unlit_.setMat4("uView", view_.m);

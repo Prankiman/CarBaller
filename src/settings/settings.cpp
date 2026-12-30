@@ -163,9 +163,11 @@ bool Settings::save(const std::string& path) const {
         {"wallOpacity", gfx.wallOpacity}, {"showHitboxes", gfx.showHitboxes},
         {"improvedLighting", gfx.improvedLighting},
         {"grassTexture", gfx.grassTexture},
+        {"semiTransparentFloor", gfx.semiTransparentFloor},
         {"contactSparks", gfx.contactSparks},
         {"flipStreaks", gfx.flipStreaks},
         {"useSkyboxHdri", gfx.useSkyboxHdri},
+        {"projectHdriOnArena", gfx.projectHdriOnArena},
         {"skyboxHdriPath", gfx.skyboxHdriPath},
     };
     j["sound"] = {
@@ -294,10 +296,20 @@ bool Settings::load(const std::string& path) {
         gfx.showHitboxes = c.value("showHitboxes", gfx.showHitboxes);
         gfx.improvedLighting = c.value("improvedLighting", gfx.improvedLighting);
         gfx.grassTexture = c.value("grassTexture", gfx.grassTexture);
+        gfx.semiTransparentFloor =
+            c.value("semiTransparentFloor", gfx.semiTransparentFloor);
         gfx.contactSparks = c.value("contactSparks", gfx.contactSparks);
         gfx.flipStreaks = c.value("flipStreaks", gfx.flipStreaks);
         gfx.useSkyboxHdri = c.value("useSkyboxHdri", gfx.useSkyboxHdri);
+        gfx.projectHdriOnArena =
+            c.value("projectHdriOnArena", gfx.projectHdriOnArena);
         gfx.skyboxHdriPath = c.value("skyboxHdriPath", gfx.skyboxHdriPath);
+        if (gfx.grassTexture) {
+            gfx.semiTransparentFloor = false;
+            gfx.projectHdriOnArena = false;
+        } else if (gfx.semiTransparentFloor) {
+            gfx.projectHdriOnArena = false;
+        }
     }
     if (j.contains("sound")) {
         auto& c = j["sound"];
