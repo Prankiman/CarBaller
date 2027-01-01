@@ -6,6 +6,10 @@
 ![](https://img.shields.io/badge/physics-RocketSim-E65628)
 ![](https://github.com/Prankiman/CarBaller/actions/workflows/build.yml/badge.svg)
 
+<p align="center">
+  <img src="docs/gameplay/carballer.gif" alt="Carballer gameplay demo" width="667">
+</p>
+
 **A minimal, offline Rocket League freeplay trainer.** Drive, flip, dribble and
 shoot in a lightweight sandbox built on the open-source Rocket League physics
 simulation — with a camera, settings and control feel tuned to match the real

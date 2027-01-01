@@ -1,0 +1,138 @@
+name: Release
+
+# Builds the Linux and Windows release packages and attaches them to a draft
+# GitHub release. Run from the Actions tab or:
+#   gh workflow run release.yml -f version=0.3.0
+# Then inspect the draft release and publish it manually.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without a leading v (e.g. 0.3.0)
+        required: true
+        default: '0.3.0'
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: Linux package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config libsdl2-dev libglew-dev \
+            curl xvfb libgl1-mesa-dri libglx-mesa0
+
+      - name: Fetch arena collision meshes
+        run: ./tools/fetch_assets.sh
+
+      - name: Configure
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Selftest
+        env:
+          CARBALLER_SELFTEST: "1"
+          CARBALLER_SOURCE_DIR: ${{ github.workspace }}
+          SDL_AUDIODRIVER: "dummy"
+        run: xvfb-run -a ./build/carballer
+
+      - name: Package
+        env:
+          CARBALLER_VERSION: ${{ inputs.version }}
+        run: ./tools/package_linux.sh build
+
+      - name: Upload Linux package
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: |
+            dist/carballer-${{ inputs.version }}-linux-x86_64.tar.gz
+            dist/carballer-${{ inputs.version }}-linux-x86_64.tar.gz.sha256
+          if-no-files-found: error
+
+  windows:
+    name: Windows package
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-binary-cache
+          key: vcpkg-windows-sdl2-glew-v1
+          restore-keys: |
+            vcpkg-windows-
+
+      - name: Install dependencies (vcpkg)
+        env:
+          VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-binary-cache,readwrite"
+        run: vcpkg install sdl2:x64-windows glew:x64-windows
+
+      - name: Configure
+        run: |
+          $vcpkg = if ($env:VCPKG_ROOT) { $env:VCPKG_ROOT } else { $env:VCPKG_INSTALLATION_ROOT }
+          if (-not $vcpkg) { Write-Error "vcpkg installation root not found"; exit 1 }
+          cmake -B build "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        shell: pwsh
+        run: ./tools/package_windows.ps1 -Version '${{ inputs.version }}' -BuildDir build
+
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            dist/carballer-${{ inputs.version }}-windows-x86_64.zip
+            dist/carballer-${{ inputs.version }}-windows-x86_64.zip.sha256
+          if-no-files-found: error
+
+  release:
+    name: Draft GitHub release
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="v${VERSION}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "error: release $TAG already exists" >&2
+            exit 1
+          fi
+          ls -lh dist
+          gh release create "$TAG" dist/* \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "carballer ${VERSION}" \
+            --notes "Release assets for Carballer ${VERSION}."
