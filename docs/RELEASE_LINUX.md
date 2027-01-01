@@ -6,6 +6,7 @@
 carballer-<version>-linux-x86_64/
   carballer           launcher — run this
   bin/carballer       the game binary
+  lib/                bundled GLEW runtime library
   assets/             arena collision meshes, car models, sounds
   docs/screenshots/   images used by README.md
   README-LINUX.md     this file
@@ -20,31 +21,32 @@ Everything the game needs at runtime is included — no network access, no
 
 - OpenGL 3.3-capable GPU (Mesa or a proprietary driver)
 - X11, or Wayland through XWayland
-- Shared libraries: SDL2, GLEW, OpenGL + GLU, X11, libstdc++
+- Shared libraries: SDL2, OpenGL + GLU, X11, libstdc++ (GLEW is bundled)
 
 ### Exact versions this build links against
 
-Built on Arch Linux (October 2026), so the binary asks for:
+Built in GitHub Actions on Ubuntu (January 2027), so the binary asks for:
 
 | Symbol / library | Minimum |
 | --- | --- |
 | glibc | **2.43** |
 | libstdc++ | GLIBCXX_3.4.32 (GCC 13) |
-| GLEW | **2.3** (`libGLEW.so.2.3`) |
+| GLEW | bundled in `lib/` (no system package needed) |
 | SDL2 | `libSDL2-2.0.so.0` (any 2.x) |
 | OpenGL | `libGL.so.1`, `libGLU.so.1` |
 
-Install the libraries:
+The launcher only requires the bundled GLEW library path to stay intact — keep
+the `lib/` directory beside `bin/`. Install the remaining libraries:
 
 ```bash
 # Arch / Manjaro
-sudo pacman -S sdl2 glew
+sudo pacman -S sdl2
 
 # Fedora
-sudo dnf install SDL2 glew mesa-libGL mesa-libGLU
+sudo dnf install SDL2 mesa-libGL mesa-libGLU
 
 # Ubuntu / Debian
-sudo apt install libsdl2-2.0-0 libglew2.2 libgl1 libglu1-mesa
+sudo apt install libsdl2-2.0-0 libgl1 libglu1-mesa
 ```
 
 `ldd bin/carballer` prints the exact list if anything is missing.

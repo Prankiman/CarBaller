@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build pkg-config libsdl2-dev libglew-dev \
+            cmake ninja-build pkg-config patchelf libsdl2-dev libglew-dev \
             curl xvfb libgl1-mesa-dri libglx-mesa0
 
       - name: Fetch arena collision meshes

@@ -40,6 +40,17 @@ mkdir -p "$STAGE/bin"
 install -m 0755 "$BUILD_DIR/carballer" "$STAGE/bin/carballer"
 strip --strip-unneeded "$STAGE/bin/carballer"
 
+# Distros ship different GLEW sonames (2.2 on Ubuntu, 2.3 on Arch), so bundle
+# the exact GLEW the binary was linked against and point the binary at it.
+glew_lib="$(ldd "$STAGE/bin/carballer" | awk '/libGLEW\.so/ { print $3; exit }')"
+[[ -n "$glew_lib" && -f "$glew_lib" ]] ||
+  die "could not locate the linked libGLEW shared library with ldd"
+command -v patchelf >/dev/null 2>&1 ||
+  die "patchelf not found - install patchelf to bundle GLEW"
+mkdir -p "$STAGE/lib"
+cp -L "$glew_lib" "$STAGE/lib/"
+patchelf --set-rpath '$ORIGIN/../lib' "$STAGE/bin/carballer"
+
 # Launcher: the game resolves assets - and writes settings.json / imgui.ini -
 # relative to the working directory, so always start it from the package root.
 # A bare ./bin/carballer from $HOME would find nothing and exit with
