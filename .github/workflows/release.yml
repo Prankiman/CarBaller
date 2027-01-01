@@ -72,6 +72,10 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Fetch arena collision meshes
+        shell: bash
+        run: ./tools/fetch_assets.sh
+
       - name: vcpkg binary cache
         uses: actions/cache@v4
         with:
